@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPhone } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -285,7 +286,7 @@ export default function IsEmirleriPage() {
                   )}
                   {(wo.assigned_to_name || wo.assigned_to_phone) && (
                     <p className="text-xs text-slate-600 mt-1.5">
-                      👤 {wo.assigned_to_name || ""} {wo.assigned_to_phone ? `(${wo.assigned_to_phone})` : ""}
+                      👤 {wo.assigned_to_name || ""} {wo.assigned_to_phone ? `(${formatPhone(wo.assigned_to_phone)})` : ""}
                     </p>
                   )}
                   <div className="flex items-center gap-3 mt-2 flex-wrap">

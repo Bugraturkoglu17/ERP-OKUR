@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useEffect, useState } from "react";
 import {
@@ -441,7 +443,7 @@ export default function ProcurementPage() {
               </div>
               {s.contact_name && <p className="text-xs text-slate-600 font-medium">{s.contact_name}</p>}
               <div className="space-y-1 text-xs text-slate-500">
-                {s.phone && <p>📞 {s.phone}</p>}
+                {s.phone && <p>📞 {formatPhone(s.phone)}</p>}
                 {s.email && <p>✉️ {s.email}</p>}
                 {s.tax_no && <p>🏢 VN: {s.tax_no}</p>}
               </div>
@@ -664,7 +666,7 @@ export default function ProcurementPage() {
                 </div>
                 <div>
                   <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Telefon</label>
-                  <input className="corp-input mt-1" placeholder="0xxx xxx xxxx" value={supplierForm.phone} onChange={e => setSupplierForm({...supplierForm, phone: e.target.value})} />
+                  <PhoneInput className="corp-input mt-1" value={supplierForm.phone} onChange={phone => setSupplierForm({...supplierForm, phone})} />
                 </div>
                 <div>
                   <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">E-posta</label>

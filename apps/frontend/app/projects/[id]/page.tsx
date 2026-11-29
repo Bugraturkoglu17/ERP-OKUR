@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone, phoneDigits } from "@/lib/phone";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
@@ -264,7 +266,7 @@ function EditModal({ project, onClose, onDone }: { project: Project; onClose: ()
     bolge:      extra.bolge      ?? "",
     sehir:      extra.sehir      ?? "",
     adres:      extra.adres      ?? "",
-    tel1:       extra.tel1       ?? "",
+    tel1:       phoneDigits(extra.tel1),
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState("");
@@ -337,8 +339,8 @@ function EditModal({ project, onClose, onDone }: { project: Project; onClose: ()
             </div>
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1">Telefon</label>
-              <input value={form.tel1} onChange={set("tel1")} placeholder="0XXX XXX XX XX"
-                className="w-full rounded-lg border px-3 py-2 text-sm focus:border-primary focus:outline-none" />
+              <PhoneInput value={form.tel1} onChange={(tel1) => setForm((p) => ({ ...p, tel1 }))} placeholder="(xxx) xxx xx xx"
+                className="h-auto rounded-lg border px-3 py-2 text-sm shadow-none focus:border-primary focus:outline-none" />
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-medium text-muted-foreground mb-1">Adres</label>
@@ -546,7 +548,7 @@ export default function MagazaDetailPage() {
                 <InfoCard label="Durum" value={statusInfo.label} />
                 {extra.bolge && <InfoCard label="Bölge" value={extra.bolge} />}
                 {extra.sehir && <InfoCard label="Şehir" value={extra.sehir} />}
-                {extra.tel1  && <InfoCard label="Telefon" value={extra.tel1} mono />}
+                {extra.tel1  && <InfoCard label="Telefon" value={formatPhone(extra.tel1)} mono />}
                 {project.start_date && (
                   <InfoCard label="Başlangıç Tarihi" value={new Date(project.start_date).toLocaleDateString("tr-TR")} />
                 )}
@@ -566,7 +568,7 @@ export default function MagazaDetailPage() {
                       <InfoCard label="Açılış Tarihi" value={new Date(extra.acilis_tarihi).toLocaleDateString("tr-TR")} />
                     )}
                     {phones.map((tel, i) => (
-                      <InfoCard key={i} label={`Telefon ${i + 1}`} value={tel!} mono />
+                      <InfoCard key={i} label={`Telefon ${i + 1}`} value={formatPhone(tel)} mono />
                     ))}
                     {extra.adres && (
                       <div className="sm:col-span-2 rounded-xl border border-border bg-muted/50 px-4 py-3">

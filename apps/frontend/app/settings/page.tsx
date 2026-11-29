@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { phoneDigits } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -160,7 +162,7 @@ export default function SettingsPage() {
           taxNumber: ctx.tax_no || "",
           contactEmail: ctx.domain ? `info@${ctx.domain}` : prev.contactEmail,
           invoicePrefix: ctx.subdomain || prev.invoicePrefix,
-          contactPhone: ctx.contact_phone || "",
+          contactPhone: phoneDigits(ctx.contact_phone),
           address: ctx.address || "",
           defaultCurrency: (ctx.default_currency as any) || "TRY",
           vatRate: ctx.vat_rate !== undefined ? ctx.vat_rate : 20,
@@ -786,7 +788,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">İrtibat Telefon Numarası</label>
-                  <input className={INPUT_CLASS} placeholder="Telefon" value={settings.contactPhone} onChange={(e) => update("contactPhone", e.target.value)} />
+                  <PhoneInput className={INPUT_CLASS} value={settings.contactPhone} onChange={(phone) => update("contactPhone", phone)} />
                 </div>
               </div>
 

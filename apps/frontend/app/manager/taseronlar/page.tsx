@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone, phoneDigits, phoneHref } from "@/lib/phone";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, HardHat, Mail, Pencil, Phone, Plus, Search, Star } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -44,6 +46,7 @@ const UPPER_FIELDS = new Set<keyof Form>([
 
 function normalizeField(key: keyof Form, value: string): string {
   if (UPPER_FIELDS.has(key)) return toUpperTr(value);
+  if (key === "phone" || key === "contact_phone") return phoneDigits(value);
   return key === "iban" ? value.toUpperCase() : value;
 }
 
@@ -119,7 +122,7 @@ function SubcontractorDialog({ item, onClose, onSaved }: { item: Subcontractor |
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField id="t-vd" label="Vergi dairesi" value={form.tax_office} onChange={set("tax_office")} maxLength={120} />
                 <TextField id="t-vn" label="Vergi no / TCKN" value={form.tax_number} onChange={set("tax_number")} maxLength={32} inputMode="numeric" />
-                <TextField id="t-tel" label="Telefon" value={form.phone} onChange={set("phone")} maxLength={40} inputMode="tel" />
+                <Field><FieldLabel htmlFor="t-tel">Telefon</FieldLabel><PhoneInput id="t-tel" value={form.phone} onChange={set("phone")} /></Field>
                 <TextField id="t-eposta" label="E-posta" value={form.email} onChange={set("email")} maxLength={255} inputMode="email" />
                 <TextField id="t-il" label="İl / ilçe" value={form.city} onChange={set("city")} maxLength={80} />
                 <TextField id="t-iban" label="IBAN" value={form.iban} onChange={set("iban")} maxLength={40} placeholder="TR.." />
@@ -133,7 +136,7 @@ function SubcontractorDialog({ item, onClose, onSaved }: { item: Subcontractor |
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField id="t-yetkili" label="Ad soyad" value={form.contact_name} onChange={set("contact_name")} maxLength={255} />
               <TextField id="t-gorev" label="Görevi" value={form.contact_title} onChange={set("contact_title")} maxLength={120} />
-              <TextField id="t-ytel" label="Telefon" value={form.contact_phone} onChange={set("contact_phone")} maxLength={40} inputMode="tel" />
+              <Field><FieldLabel htmlFor="t-ytel">Telefon</FieldLabel><PhoneInput id="t-ytel" value={form.contact_phone} onChange={set("contact_phone")} /></Field>
               <TextField id="t-yeposta" label="E-posta" value={form.contact_email} onChange={set("contact_email")} maxLength={255} inputMode="email" />
             </div>
           </FieldSet>
@@ -296,7 +299,7 @@ export default function SubcontractorsPage() {
                     </TableCell>
                     <TableCell className="max-w-[220px] text-xs">
                       <div className="flex flex-col gap-0.5">
-                        {phone && <a href={`tel:${phone}`} className="flex items-center gap-1.5 font-medium text-primary hover:underline"><Phone className="size-3.5 shrink-0" />{phone}</a>}
+                        {phone && <a href={phoneHref(phone)} className="flex items-center gap-1.5 font-medium text-primary hover:underline tabular-nums"><Phone className="size-3.5 shrink-0" />{formatPhone(phone)}</a>}
                         {email && <a href={`mailto:${email}`} className="flex min-w-0 items-center gap-1.5 font-medium text-primary hover:underline"><Mail className="size-3.5 shrink-0" /><span className="truncate">{email}</span></a>}
                         {!phone && !email && <span className="text-muted-foreground">—</span>}
                       </div>

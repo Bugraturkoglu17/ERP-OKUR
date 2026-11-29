@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { phoneDigits } from "@/lib/phone";
 import { FormEvent, useEffect, useState } from "react";
 import { apiGet } from "@/lib/api";
 import { Alert, AlertDescription } from "@/components/shadcn/alert";
@@ -50,7 +52,7 @@ export function storeFormFrom(p: {
     customer_id: p.customer_id ?? "", region_id: p.region_id ?? "", branch_id: p.branch_id ?? "",
     name: p.name, project_no: p.project_no ?? "", status: p.status.toLowerCase(),
     bolge: extra.bolge ?? "", sehir: matchTurkeyCity(extra.sehir ?? ""), adres: extra.adres ?? "",
-    tel1: extra.tel1 ?? "",
+    tel1: phoneDigits(extra.tel1),
   };
 }
 
@@ -192,7 +194,7 @@ export function StoreFormModal({ mode, initial, projectId, existingDescription, 
               </Field>
               <Field className="col-span-2 sm:col-span-1">
                 <FieldLabel htmlFor="mf-tel">Telefon</FieldLabel>
-                <Input id="mf-tel" inputMode="tel" value={form.tel1} onChange={e => setForm(p => ({ ...p, tel1: e.target.value }))} placeholder="0XXX XXX XX XX" />
+                <PhoneInput id="mf-tel" value={form.tel1} onChange={tel1 => setForm(p => ({ ...p, tel1 }))} placeholder="(xxx) xxx xx xx" />
               </Field>
             </div>
             <Field>

@@ -23,7 +23,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, is_platform_admin
 from app.core.security import create_access_token, create_refresh_token, get_user_permissions, get_user_roles, hash_password, verify_password
 from app.core.session_versions import bump_session_version, get_session_version
-from app.core.text import upper_tr
+from app.core.text import upper_tr, normalize_phone
 from app.db.models import (
     PlatformTenantSettings, RetailBalance, RetailDepot, Role, Tenant, TenantEmailMode, User, UserRole,
     UserSecurityPolicy, WorkOrder,
@@ -150,7 +150,7 @@ async def login(
     await _check_login_rate_limit(client_ip, normalized_email)
 
     result  = await db.execute(
-        select(User).where(or_(func.lower(User.email) == normalized_email, User.phone == login_id))
+        select(User).where(or_(func.lower(User.email) == normalized_email, User.phone.in_({login_id, normalize_phone(login_id)})))
     )
     user    = result.scalar_one_or_none()
 
@@ -292,7 +292,7 @@ async def update_me(
     if not user:
         raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
     full_name = upper_tr(payload.full_name.strip()) if payload.full_name is not None else None
-    phone = payload.phone.strip() if payload.phone is not None else None
+    phone = normalize_phone(payload.phone) if payload.phone is not None else None
     email = str(payload.email).strip().lower() if payload.email is not None else None
     if full_name is not None and not full_name:
         raise HTTPException(status_code=422, detail="Ad soyad boş olamaz.")
@@ -506,7 +506,7 @@ async def create_user(
     if target_tenant_id is None:
         raise HTTPException(status_code=400, detail="Kullanıcı için firma bağlamı bulunamadı.")
 
-    normalized_phone = user_in.phone.strip()
+    normalized_phone = normalize_phone(user_in.phone)
     normalized_email = str(user_in.email).lower() if user_in.email else f"hesap-{''.join(c for c in normalized_phone if c.isdigit())}-{str(target_tenant_id)[:8]}@okur.local"
     existing = await db.execute(select(User).where(or_(func.lower(User.email) == normalized_email, User.phone == normalized_phone)))
     existing_user = existing.scalar_one_or_none()
@@ -573,7 +573,7 @@ async def update_user_details(
     if user_in.full_name is not None:
         user.full_name = upper_tr(user_in.full_name.strip())
     if user_in.phone is not None:
-        normalized_phone = user_in.phone.strip()
+        normalized_phone = normalize_phone(user_in.phone)
         if not normalized_phone:
             raise HTTPException(status_code=422, detail="Telefon numarası boş olamaz.")
         await _ensure_login_available(db, user.id, phone=normalized_phone)

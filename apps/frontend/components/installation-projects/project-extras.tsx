@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPhone, phoneHref } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Checkbox } from "@/components/shadcn/checkbox";
 import { useState } from "react";
@@ -693,7 +694,7 @@ export function BillingCard({ projectId, billing, store, storeHref, editable, on
           {location.length ? location.map((line) => <p key={line} className="break-words">{line}</p>) : <span className="text-muted-foreground">Mağaza kartında adres yok.</span>}
         </BillingField>
         <BillingField label="Mağaza iletişim bilgileri">
-          {store?.phones.length ? store.phones.map((phone) => <p key={phone}><a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="tabular-nums hover:underline">{phone}</a></p>) : <span className="text-muted-foreground">Mağaza kartında telefon yok.</span>}
+          {store?.phones.length ? store.phones.map((phone) => <p key={phone}><a href={phoneHref(phone)} className="tabular-nums hover:underline">{formatPhone(phone)}</a></p>) : <span className="text-muted-foreground">Mağaza kartında telefon yok.</span>}
         </BillingField>
       </div>
     </section>

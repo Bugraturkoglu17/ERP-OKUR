@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneHref } from "@/lib/phone";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
@@ -435,7 +436,7 @@ export default function PublicWorkOrderPage() {
               </a>
             )}
             {data.project_phone ? (
-              <a href={`tel:${data.project_phone}`}
+              <a href={phoneHref(data.project_phone)}
                 className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-700 bg-white active:scale-95 transition-transform">
                 <Phone className="h-4 w-4" /> Ara
               </a>

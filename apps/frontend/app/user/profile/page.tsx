@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { phoneDigits } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
@@ -46,7 +48,7 @@ export default function UserProfilePage() {
     apiGet<UserProfile>("/auth/me")
       .then((p) => {
         setProfile(p);
-        setPhone(p.phone ?? "");
+        setPhone(phoneDigits(p.phone));
         setFullName(p.full_name);
         setEmail(/^hesap-[^@]+@[^@]+\.local$/.test(p.email) ? "" : p.email);
       })
@@ -58,11 +60,12 @@ export default function UserProfilePage() {
     if (!profile) return;
     setError("");
     if (!fullName.trim() || !phone.trim()) { setError("Ad soyad ve telefon boş olamaz."); return; }
+    if (phone.length !== 10) { setError("Telefon numarası başında 0 olmadan 10 hane olmalıdır."); return; }
     setSaving(true);
     try {
       const updated = await apiPatch<UserProfile>("/auth/me", { full_name: fullName.trim(), phone: phone.trim(), ...(email.trim() ? { email: email.trim() } : {}) });
       setProfile(updated);
-      setPhone(updated.phone ?? "");
+      setPhone(phoneDigits(updated.phone));
       setFullName(updated.full_name);
       setEmail(/^hesap-[^@]+@[^@]+\.local$/.test(updated.email) ? "" : updated.email);
       setSaved(true);
@@ -112,7 +115,7 @@ export default function UserProfilePage() {
             </Field>
             <Field>
               <FieldLabel htmlFor="profil-tel">Telefon</FieldLabel>
-              <Input id="profil-tel" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+90 5xx xxx xx xx" />
+              <PhoneInput id="profil-tel" value={phone} onChange={setPhone} />
               <FieldDescription>Telefonu değiştirdiğinizde yeni numaranızla giriş yapabilirsiniz.</FieldDescription>
             </Field>
             {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

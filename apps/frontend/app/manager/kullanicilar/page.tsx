@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone, phoneDigits } from "@/lib/phone";
 import { useEffect, useMemo, useState } from "react";
 import { Edit3, Eye, EyeOff, Info, KeyRound, Mail, MoreHorizontal, Phone, Plus, Search, ShieldCheck, Trash2, UserCheck, UserX, Users } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -134,14 +136,14 @@ export default function ManagerUsersPage() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("tr-TR");
-    return users.filter((user) => `${user.full_name} ${user.email} ${user.phone ?? ""}`.toLocaleLowerCase("tr-TR").includes(needle));
+    return users.filter((user) => `${user.full_name} ${user.email} ${user.phone ?? ""} ${formatPhone(user.phone)}`.toLocaleLowerCase("tr-TR").includes(needle));
   }, [query, users]);
 
   const openCreate = () => { setEditing(null); setForm(emptyForm); setFormError(""); setModalOpen(true); };
   const openEdit = (user: UserRow) => {
     const name = splitName(user.full_name);
     setEditing(user);
-    setForm({ ...emptyForm, first_name: toUpperTr(name.first_name), last_name: toUpperTr(name.last_name), email: /^hesap-[^@]+@[^@]+\.local$/.test(user.email) ? "" : user.email, phone: user.phone ?? "", role: uiRole(user) === "MANAGER" ? "manager" : "user", is_active: user.is_active });
+    setForm({ ...emptyForm, first_name: toUpperTr(name.first_name), last_name: toUpperTr(name.last_name), email: /^hesap-[^@]+@[^@]+\.local$/.test(user.email) ? "" : user.email, phone: phoneDigits(user.phone), role: uiRole(user) === "MANAGER" ? "manager" : "user", is_active: user.is_active });
     setFormError("");
     setModalOpen(true);
   };
@@ -149,6 +151,7 @@ export default function ManagerUsersPage() {
   const save = async () => {
     if (!form.first_name.trim() || !form.last_name.trim()) return setFormError("Ad ve soyad zorunludur.");
     if (!form.phone.trim()) return setFormError("Telefon numarası zorunludur.");
+    if (form.phone.length !== 10) return setFormError("Telefon numarası başında 0 olmadan 10 hane olmalıdır.");
     if (!editing && form.password.length < 8) return setFormError("Geçici şifre en az 8 karakter olmalıdır.");
     setSaving(true);
     setFormError("");
@@ -358,7 +361,7 @@ export default function ManagerUsersPage() {
                 </div>
                 <div className="flex items-center gap-3 py-3">
                   <Phone className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">{infoUser.phone || "Telefon tanımlı değil"}</span>
+                  <span className="min-w-0 flex-1">{formatPhone(infoUser.phone) || "Telefon tanımlı değil"}</span>
                 </div>
               </dl>
             </>
@@ -384,7 +387,7 @@ export default function ManagerUsersPage() {
             </Field>
             <Field>
               <FieldLabel htmlFor="k-tel">Telefon *</FieldLabel>
-              <Input id="k-tel" inputMode="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+              <PhoneInput id="k-tel" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
             </Field>
             <Field data-disabled={Boolean(editing) || undefined}>
               <FieldLabel htmlFor="k-eposta">E-posta (isteğe bağlı)</FieldLabel>
