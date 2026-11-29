@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { CorporateShell, type CorporateNavItem } from "@/components/layout/corporate-shell";
 import { useAuth } from "@/contexts/auth-context";
+import { isBackupAvailableOnDevice } from "@/lib/backup/fsAccess";
 
 const BASE_NAV: CorporateNavItem[] = [
   { href: "/manager/dashboard", label: "Genel Bakış", icon: LayoutDashboard },
@@ -36,7 +38,10 @@ export default function ManagerLayout({ children }: { children: React.ReactNode 
   // seçtiğinde fiilen bir Yönetici gibi çalışabilmeli (backend de
   // require_role("admin","platform_admin") ile ikisine de izin verir).
   // Yalnızca USER hiç görmez/erişemez.
-  const canSeeBackup = user?.role === "MANAGER" || user?.role === "ADMIN";
+  // Telefonda/tablette yedek alınamaz (klasöre yazma yalnız masaüstü Chrome/Edge) → menüde hiç gösterilmez.
+  const [desktopDevice, setDesktopDevice] = useState(false);
+  useEffect(() => setDesktopDevice(isBackupAvailableOnDevice()), []);
+  const canSeeBackup = desktopDevice && (user?.role === "MANAGER" || user?.role === "ADMIN");
   const navItems: CorporateNavItem[] =
     canSeeBackup
       ? [...BASE_NAV, { href: "/manager/sistem-yedegi", label: "Sistem Yedeği", icon: DatabaseBackup }]

@@ -6,6 +6,20 @@ export function isFileSystemAccessSupported(): boolean {
   return typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
 }
 
+/**
+ * Sistem Yedeği yalnızca masaüstünde sunulur: telefon/tablette (dokunmatik, fare yok)
+ * menüde görünmez, sayfa açılmaz. Masaüstünde desteklemeyen tarayıcı uyarıyı görmeye devam eder.
+ */
+export function isBackupAvailableOnDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  if (nav.userAgentData?.mobile) return false;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return false;
+  const mq = (q: string) => typeof window.matchMedia === "function" && window.matchMedia(q).matches;
+  if (mq("(pointer: coarse)") && !mq("(any-pointer: fine)")) return false;
+  return true;
+}
+
 export async function pickBackupDirectory(): Promise<FileSystemDirectoryHandle | null> {
   if (!isFileSystemAccessSupported()) return null;
   try {

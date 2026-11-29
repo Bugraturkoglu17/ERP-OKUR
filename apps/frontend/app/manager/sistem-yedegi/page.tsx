@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardTitle, StatCard } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { isFileSystemAccessSupported, pickBackupDirectory, verifyReadWritePermission } from "@/lib/backup/fsAccess";
+import { isBackupAvailableOnDevice, isFileSystemAccessSupported, pickBackupDirectory, verifyReadWritePermission } from "@/lib/backup/fsAccess";
 import { checkIntegrity, fetchRecentJobs, loadBackupPlan, runBackup, type BackupRunResult } from "@/lib/backup/engine";
 import type { BackupJob, BackupPlan, BackupProgress } from "@/lib/backup/types";
 import { brand } from "@/lib/brand";
@@ -53,6 +53,10 @@ export default function SystemBackupPage() {
   useEffect(() => {
     if (user && !canUseBackup) router.replace("/403");
   }, [user, canUseBackup, router]);
+  // Telefon/tablette sayfa açılmaz: adres elle yazılsa da Genel Bakış'a dönülür.
+  useEffect(() => {
+    if (!isBackupAvailableOnDevice()) router.replace("/manager/dashboard");
+  }, [router]);
 
   const [supported, setSupported] = useState<boolean | null>(null);
   const [jobs, setJobs] = useState<BackupJob[]>([]);
