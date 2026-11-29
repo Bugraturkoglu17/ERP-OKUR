@@ -39,9 +39,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.backup_lock import acquire_lock, release_lock
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.dependencies import require_role
+from app.core.dependencies import is_platform_admin, require_role
 from app.core.storage import storage
 from app.db.models import BackupRun, User
+from app.services.backup_layout import build_backup_layout, key_in_tenant
 
 router = APIRouter()
 
@@ -59,6 +60,8 @@ class ManifestEntryIn(BaseModel):
     key: str
     etag: str
     size: int
+    # Dosyanın yedek klasöründeki yeri. Eski yedeklerde yoktur → yeni düzene yeniden indirilir.
+    path: Optional[str] = None
 
 
 class ManifestDiffRequest(BaseModel):
@@ -71,6 +74,12 @@ class ManifestDiffEntry(BaseModel):
     last_modified: str
     etag: str
     download_url: str
+    # Okunabilir klasör düzeni (Mağazalar/<Mağaza>/<Kategori>/… veya Genel Arşiv/<yıl>/<ay>/…)
+    path: str
+    store: str = ""
+    category: str = ""
+    name: str = ""
+    uploaded_at: Optional[str] = None
 
 
 class ManifestDiffResponse(BaseModel):
@@ -119,41 +128,59 @@ def _lock_keys(backup_target_id: str, manager_id: UUID) -> tuple[str, str]:
 # Manifest karşılaştırma — incremental kararın TEK kaynağı
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def _backup_tenant(user: User) -> Optional[UUID]:
+    """Yedek kapsamı: kullanıcının firması. Firmasız platform admini tüm firmaları görür."""
+    if user.tenant_id is None and is_platform_admin(user):
+        return None
+    if user.tenant_id is None:
+        raise HTTPException(status_code=403, detail="Yedek için firma bağlamı bulunamadı.")
+    return user.tenant_id
+
+
 @router.post("/manifest-diff", response_model=ManifestDiffResponse, tags=["backup"])
 async def manifest_diff(
     payload: ManifestDiffRequest,
+    db: AsyncSession = Depends(get_db),
     manager: User = Depends(require_role("admin", "platform_admin")),
 ) -> ManifestDiffResponse:
     """
-    İstemcinin seçtiği HDD/klasördeki backup-index.json'dan okuduğu obje
-    listesini (key/etag/size) CANLI depolama (R2/yerel) durumuyla karşılaştırır.
-    Boş bir liste gönderilirse (yeni/boş klasör) TÜM objeler "new" döner —
-    bu, "yeni HDD → tam yedek" akışının (madde 5) temelidir.
+    Firmanın kayıtlarına bağlı dosyaları okunabilir klasör düzeniyle listeler ve istemcinin
+    klasöründeki backup-index.json (key/etag/size/path) ile karşılaştırır.
+    Boş liste (yeni klasör) → TÜM dosyalar "new". Yolu değişen dosya da yeniden indirilir.
+    Depoda olup hiçbir kayda bağlı olmayan dosyalar yedeğe alınmaz.
     """
     known = {e.key: e for e in payload.entries}
-    live_objects = await storage.list_objects()
+    layout = await build_backup_layout(db, _backup_tenant(manager))
+    live = {obj["key"]: obj for obj in await storage.list_objects()}
 
     new: list[ManifestDiffEntry] = []
     changed: list[ManifestDiffEntry] = []
     unchanged_count = 0
     total_bytes = 0
 
-    for obj in live_objects:
-        prior = known.get(obj["key"])
-        needs_download = prior is None or prior.etag != obj["etag"] or prior.size != obj["size"]
+    for item in layout:
+        obj = live.get(item.key)
+        if obj is None:
+            continue  # kaydı var ama dosyası depoda yok — indirilecek bir şey yok
+        prior = known.get(item.key)
+        needs_download = (
+            prior is None or prior.etag != obj["etag"] or prior.size != obj["size"] or prior.path != item.path
+        )
         if not needs_download:
             unchanged_count += 1
             continue
         entry = ManifestDiffEntry(
-            key=obj["key"],
+            key=item.key,
             size=obj["size"],
             last_modified=obj["last_modified"],
             etag=obj["etag"],
-            # API'ye göreli yol (frontend buildApiUrl ile tamamlar). Tarayıcı
-            # R2'ye doğrudan gitmez — dosya /backup/object üzerinden akar; R2
-            # bucket'ında CORS kuralı gerekmez ve süresi dolan presigned URL
-            # yüzünden "Tekrar Dene" bozulmaz.
-            download_url=f"/backup/object?key={quote(obj['key'], safe='')}",
+            # Tarayıcı R2'ye doğrudan gitmez — dosya /backup/object üzerinden akar.
+            download_url=f"/backup/object?key={quote(item.key, safe='')}",
+            path=item.path,
+            store=item.store,
+            category=item.category,
+            name=item.name,
+            uploaded_at=item.uploaded_at,
         )
         total_bytes += obj["size"]
         (new if prior is None else changed).append(entry)
@@ -164,13 +191,15 @@ async def manifest_diff(
 @router.get("/object", tags=["backup"])
 async def backup_object(
     key: str = Query(..., min_length=1),
+    db: AsyncSession = Depends(get_db),
     manager: User = Depends(require_role("admin", "platform_admin")),
 ) -> StreamingResponse:
     """
-    Tek bir depolama objesini (R2/yerel) backend üzerinden chunk chunk stream
-    eder — salt okunur. Content-Length gönderilir; istemci yazdığı byte
-    sayısını manifest-diff'teki boyutla karşılaştırarak eksik indirmeyi yakalar.
+    Tek bir depolama objesini backend üzerinden chunk chunk stream eder — salt okunur.
+    Yalnız kullanıcının firmasına ait bir kayda bağlı dosya indirilebilir.
     """
+    if not await key_in_tenant(db, key, _backup_tenant(manager)):
+        raise HTTPException(status_code=404, detail="Obje bulunamadı.")
     try:
         opened = await storage.open_object_stream(key)
     except IOError as exc:

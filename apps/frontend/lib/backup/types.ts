@@ -7,8 +7,13 @@ export type BackupManifestEntry = {
   etag: string;
   size: number;
   last_modified: string;
-  /** Yerel diskte, backup klasörüne göre göreli yol (genelde `FILES/<key>`). */
+  /** Yerel diskte, backup klasörüne göre göreli yol (OKUR_YEDEK/Mağazalar/<Mağaza>/<Kategori>/…). */
   relative_path: string;
+  /** Dosya dizini (Excel) için: mağaza, kategori, dosya adı, yüklenme tarihi. */
+  store?: string;
+  category?: string;
+  name?: string;
+  uploaded_at?: string | null;
 };
 
 export type BackupManifest = {
@@ -41,6 +46,12 @@ export type ManifestDiffEntry = {
   last_modified: string;
   etag: string;
   download_url: string;
+  /** Okunabilir klasör düzenindeki yeri: Mağazalar/<Mağaza>/<Kategori>/… veya Genel Arşiv/<yıl>/<ay>/… */
+  path: string;
+  store: string;
+  category: string;
+  name: string;
+  uploaded_at: string | null;
 };
 
 export type ManifestDiffResponse = {

@@ -144,6 +144,15 @@ export async function readJsonFile<T>(root: FileSystemDirectoryHandle, relativeP
   }
 }
 
+export async function writeTextFile(root: FileSystemDirectoryHandle, relativePath: string, content: string): Promise<void> {
+  const { dir, name } = splitDirAndName(relativePath);
+  const dirHandle = dir ? await ensureSubdirectory(root, dir) : root;
+  const handle = await dirHandle.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
 export async function writeJsonFile(root: FileSystemDirectoryHandle, relativePath: string, data: unknown): Promise<void> {
   const { dir, name } = splitDirAndName(relativePath);
   const dirHandle = dir ? await ensureSubdirectory(root, dir) : root;

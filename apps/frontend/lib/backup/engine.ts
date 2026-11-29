@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost, buildApiUrl } from "@/lib/api";
-import { fileExistsAt, writeJsonFile, writeStreamToFile } from "@/lib/backup/fsAccess";
+import { fileExistsAt, writeJsonFile, writeStreamToFile, writeTextFile } from "@/lib/backup/fsAccess";
 import { createEmptyManifest, readManifest, upsertManifestEntries, writeManifest } from "@/lib/backup/manifest";
 import { brand } from "@/lib/brand";
 import type {
@@ -14,6 +14,45 @@ import type {
 
 function todayFolder(): string {
   return new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+}
+
+/**
+ * Yedek klasör düzeni (seçilen klasörün içinde):
+ *   OKUR_YEDEK/Mağazalar/<Mağaza>/<Proje Dosyaları|Görsel Envanter|Saha Fotoğrafları|Servis Formları|Raporlar>/…
+ *   OKUR_YEDEK/Genel Arşiv/<yıl>/<ay>/…
+ *   OKUR_YEDEK/Veritabanı/<tarih>/okur_db_<saat>.dump
+ *   OKUR_YEDEK/Dosya Dizini.csv
+ */
+const BACKUP_ROOT = "OKUR_YEDEK";
+const INDEX_FILE = `${BACKUP_ROOT}/Dosya Dizini.csv`;
+
+/** Manifestteki yerel yol → sunucunun ürettiği düzen yolu. Eski düzendeki girdiler için undefined (yeniden indirilir). */
+function layoutPath(relativePath: string): string | undefined {
+  const prefix = `${BACKUP_ROOT}/`;
+  return relativePath.startsWith(prefix) ? relativePath.slice(prefix.length) : undefined;
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const text = String(value ?? "");
+  return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** Excel'de açılabilen dosya dizini: hangi dosya hangi mağaza ve kategoriye ait. */
+function buildIndexCsv(manifest: BackupManifest): string {
+  const header = ["Mağaza", "Kategori", "Dosya", "Yüklenme tarihi", "Klasördeki yeri", "Boyut (KB)"];
+  const rows = manifest.entries
+    .filter((entry) => layoutPath(entry.relative_path))
+    .sort((a, b) => a.relative_path.localeCompare(b.relative_path, "tr"))
+    .map((entry) => [
+      entry.store || (entry.category === "Genel Arşiv" ? "" : "—"),
+      entry.category ?? "",
+      entry.name ?? entry.relative_path.split("/").pop(),
+      entry.uploaded_at ? new Date(entry.uploaded_at).toLocaleDateString("tr-TR") : "",
+      layoutPath(entry.relative_path),
+      Math.max(1, Math.round(entry.size / 1024)),
+    ]);
+  // BOM + ";" ayırıcı: Türkçe Excel karakterleri ve sütunları doğru açar.
+  return "﻿" + [header, ...rows].map((row) => row.map(csvCell).join(";")).join("\r\n");
 }
 
 function authHeader(): Record<string, string> {
@@ -31,7 +70,7 @@ export async function loadBackupPlan(root: FileSystemDirectoryHandle, label?: st
   const existing = await readManifest(root);
   const manifest = existing ?? createEmptyManifest(label);
   const diff = await apiPost<ManifestDiffResponse>("/backup/manifest-diff", {
-    entries: manifest.entries.map((e) => ({ key: e.key, etag: e.etag, size: e.size })),
+    entries: manifest.entries.map((e) => ({ key: e.key, etag: e.etag, size: e.size, path: layoutPath(e.relative_path) })),
   });
   return { isNewTarget: existing === null, manifest, diff };
 }
@@ -61,7 +100,7 @@ async function downloadDatabaseDump(
     return { ok: false, bytes: 0 };
   }
   const ts = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
-  const relativePath = `OKUR_DATABASE/${todayFolder()}/okur_db_${ts}.dump`;
+  const relativePath = `${BACKUP_ROOT}/Veritabanı/${todayFolder()}/okur_db_${ts}.dump`;
   const bytes = await writeStreamToFile(root, relativePath, res.body, (b) =>
     onProgress({ bytesDone: b, currentFile: brand("Veritabanı (Okur yerel PostgreSQL)", "Veritabanı (yerel PostgreSQL)") }),
   );
@@ -134,15 +173,15 @@ export async function runBackup(
     // 2) R2 objeleri — yalnızca yeni/değişenler.
     for (const entry of toDownload) {
       if (signal?.aborted) throw new DOMException("İptal edildi", "AbortError");
-      emit({ currentFile: entry.key }, "files");
+      emit({ currentFile: entry.path }, "files");
       try {
         // Dosya backend üzerinden akar (/backup/object) — tarayıcı R2'ye
         // doğrudan gitmediği için bucket'ta CORS kuralı gerekmez.
         const res = await fetch(buildApiUrl(entry.download_url), { headers: authHeader(), signal });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-        const relativePath = `OKUR_FILES/${todayFolder()}/${entry.key}`;
+        const relativePath = `${BACKUP_ROOT}/${entry.path}`;
         const written = await writeStreamToFile(root, relativePath, res.body, (b) => {
-          emit({ bytesDone: bytesDone + b, currentFile: entry.key }, "files");
+          emit({ bytesDone: bytesDone + b, currentFile: entry.path }, "files");
         });
         // Eksik/kesik indirme asla "başarılı" sayılmaz (madde 30).
         if (written !== entry.size) {
@@ -156,6 +195,10 @@ export async function runBackup(
           size: entry.size,
           last_modified: entry.last_modified,
           relative_path: relativePath,
+          store: entry.store,
+          category: entry.category,
+          name: entry.name,
+          uploaded_at: entry.uploaded_at,
         });
         emit({}, "files");
       } catch (err) {
@@ -168,6 +211,7 @@ export async function runBackup(
     emit({ message: "Manifest güncelleniyor…" }, "manifest");
     const updatedManifest = upsertManifestEntries(manifest, newEntries);
     await writeManifest(root, updatedManifest);
+    await writeTextFile(root, INDEX_FILE, buildIndexCsv(updatedManifest));
 
     const runManifest: BackupRunManifest = {
       backup_id: job.id,
