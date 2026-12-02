@@ -7,9 +7,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Building2, Camera, CheckCircle2, ChevronDown, ClipboardList,
-  Eye, Loader2, MessageSquare, Plus, Search, Trash2, User, X, Zap,
+  Eye, Loader2, Plus, Search, Trash2, User, X, Zap,
 } from "lucide-react";
-import { apiDelete, apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet } from "@/lib/api";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -110,40 +110,6 @@ function DeleteModal({
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-// ── WhatsApp Gönder Butonu ────────────────────────────────────────────────────
-
-function SendWhatsAppBtn({ wo, onRefresh }: { wo: WorkOrder; onRefresh: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const send = async () => {
-    if (!wo.assigned_to_phone) {
-      alert("Atanacak kişinin telefon numarası bulunmuyor.");
-      return;
-    }
-    if (!confirm(`"${wo.assigned_to_name || wo.assigned_to_phone}" kişisine WhatsApp mesajı gönderilsin mi?`)) return;
-    setBusy(true); setErr("");
-    try {
-      await apiPost(`/work-orders/${wo.id}/send-whatsapp`, {});
-      onRefresh();
-    } catch (ex: any) {
-      setErr(ex?.response?.data?.detail ?? "WhatsApp mesajı gönderilemedi.");
-    } finally { setBusy(false); }
-  };
-
-  return (
-    <div>
-      <button onClick={send} disabled={busy || !wo.assigned_to_phone}
-        title={!wo.assigned_to_phone ? "Telefon numarası girilmemiş" : "WhatsApp ile bildir"}
-        className="inline-flex items-center gap-1 text-xs text-emerald-700 border border-emerald-200 rounded-lg px-2.5 py-1 hover:bg-emerald-50 disabled:opacity-40">
-        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageSquare className="h-3 w-3" />}
-        WhatsApp Gönder
-      </button>
-      {err && <p className="text-[10px] text-red-500 mt-1 max-w-[180px]">{err}</p>}
     </div>
   );
 }

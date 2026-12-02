@@ -2,7 +2,6 @@
 İş Emirleri (Work Orders) API
 Routes: /api/v1/work-orders/...
         /api/v1/public/work-orders/...
-        /api/v1/webhooks/whatsapp
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from decimal import Decimal
 from typing import Annotated, List, Optional
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from pydantic import Field as SchemaField
 from sqlalchemy import and_, asc, case, delete, func, or_, select, desc, text, update
@@ -31,15 +30,14 @@ from app.db.models import (
     Notification,
     Document, Project, Region, User, WorkOrder, WorkOrderActivity, WorkOrderPhoto,
     WorkOrderPublicLink, WorkOrderReport, WorkOrderReportPhoto, WorkOrderServiceForm,
-    WorkOrderStage, WorkOrderStatus, WorkOrderType, WorkOrderWhatsappMessage,
-    WorkOrderWhatsappStatus, StoreActivity, StoreApprovalRequest, StoreServiceForm,
+    WorkOrderStage, WorkOrderStatus, WorkOrderType,
+    StoreActivity, StoreApprovalRequest, StoreServiceForm,
     RetailDepot, RetailMaterial, WorkOrderMaterial,
 )
 from app.services.retail_stock_service import (
     IssuedLine, format_quantity, has_stock_history, issue_planned_lines,
     notify_managers_of_issue, save_planned_lines, validate_work_order_depot,
 )
-from app.services.whatsapp_service import WorkOrderNotification, whatsapp_service
 
 router = APIRouter()
 
@@ -1398,7 +1396,7 @@ async def delete_work_order(
 
     for child_model in [
         WorkOrderActivity, WorkOrderServiceForm,
-        WorkOrderWhatsappMessage, WorkOrderPublicLink, WorkOrderStage,
+        WorkOrderPublicLink, WorkOrderStage,
     ]:
         rows = await db.execute(
             select(child_model).where(child_model.work_order_id == work_order_id)
@@ -1706,93 +1704,6 @@ async def update_stage(
         updated_at=stage.updated_at, updated_by_name=stage.updated_by_name,
         created_at=stage.created_at,
     )
-
-
-# ── WhatsApp Gönder ───────────────────────────────────────────────────────────
-
-@router.post("/{work_order_id}/send-whatsapp", response_model=WorkOrderRead)
-async def send_whatsapp(
-    work_order_id: UUID,
-    db:   AsyncSession = Depends(get_db),
-    user: User         = Depends(get_current_user),
-):
-    wo = await db.get(WorkOrder, work_order_id)
-    if not wo:
-        raise HTTPException(404, "İş emri bulunamadı.")
-    if not wo.assigned_to_phone:
-        raise HTTPException(400, "Atanacak kişinin telefon numarası girilmemiş.")
-
-    proj = await db.get(Project, wo.project_id)
-
-    link = await _get_active_link(wo.id, db)
-    if not link:
-        token = _generate_token()
-        link = WorkOrderPublicLink(
-            id=uuid4(), work_order_id=wo.id, token=token,
-            is_active=True, created_at=utc_now(),
-        )
-        db.add(link)
-        await db.flush()
-
-    # Admin fotoğrafı varsa ilkini WhatsApp mesajına ekle
-    admin_photos_r = await db.execute(
-        select(WorkOrderPhoto)
-        .where(WorkOrderPhoto.work_order_id == wo.id)
-        .limit(1)
-    )
-    first_photo = admin_photos_r.scalar_one_or_none()
-    attachment_url = first_photo.file_url if first_photo and first_photo.file_url else None
-
-    public_url = whatsapp_service.build_public_url(link.token)
-
-    proj_desc: dict = {}
-    if proj and proj.description:
-        try:
-            import json as _json
-            proj_desc = _json.loads(proj.description)
-        except Exception:
-            pass
-
-    notif = WorkOrderNotification(
-        store_name=proj.name if proj else "—",
-        store_code=proj.project_no if proj else None,
-        work_type_label=WORK_TYPE_LABELS.get(_workflow_value(wo.work_type), _workflow_value(wo.work_type)),
-        title=wo.title,
-        description=wo.description,
-        store_address=proj_desc.get("adres") or None,
-        store_phone=proj_desc.get("tel1") or None,
-        public_url=public_url,
-        to_phone=wo.assigned_to_phone,
-        assigned_name=wo.assigned_to_name,
-        attachment_url=attachment_url,
-    )
-
-    result = await whatsapp_service.send_work_order(notif)
-
-    # WhatsApp mesaj kaydı
-    wa_msg = WorkOrderWhatsappMessage(
-        id=uuid4(),
-        work_order_id=wo.id,
-        to_phone=wo.assigned_to_phone,
-        whatsapp_message_id=result.get("message_id"),
-        status=WorkOrderWhatsappStatus.SENT if result["success"] else WorkOrderWhatsappStatus.FAILED,
-        error_message=result.get("error"),
-        sent_at=utc_now() if result["success"] else None,
-        updated_at=utc_now(),
-    )
-    db.add(wa_msg)
-
-    if result["success"]:
-        wo.status = WorkOrderStatus.SENT.value
-        wo.sent_at = utc_now()
-        await _log_activity(db, wo.id, wo.project_id, "sent", f"İş emri WhatsApp ile gönderildi: {wo.assigned_to_name or wo.assigned_to_phone}")
-
-    await db.commit()
-    await db.refresh(wo)
-
-    photos_r = await db.execute(select(WorkOrderPhoto).where(WorkOrderPhoto.work_order_id == wo.id))
-    forms_r  = await db.execute(select(WorkOrderServiceForm).where(WorkOrderServiceForm.work_order_id == wo.id))
-    return _enrich(wo, proj, photos_r.scalars().all(), forms_r.scalars().all(), link)
 
 
 # ── Admin: fotoğraf yükle ─────────────────────────────────────────────────────
@@ -2301,67 +2212,3 @@ async def public_upload_service_form(
     await db.commit()
 
     return {"id": str(form.id), "file_url": file_url}
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-#  WEBHOOK — WhatsApp durum güncellemeleri
-# ═══════════════════════════════════════════════════════════════════════════════
-
-webhook_router = APIRouter()
-
-
-@webhook_router.get("/whatsapp")
-async def whatsapp_webhook_verify(
-    request: Request,
-    hub_mode: Optional[str] = None,
-    hub_verify_token: Optional[str] = None,
-    hub_challenge: Optional[str] = None,
-):
-    from fastapi.responses import PlainTextResponse
-    verify_token = whatsapp_service.verify_token
-    params = dict(request.query_params)
-    mode      = params.get("hub.mode")
-    token     = params.get("hub.verify_token")
-    challenge = params.get("hub.challenge")
-
-    if mode == "subscribe" and token == verify_token:
-        return PlainTextResponse(challenge or "")
-    raise HTTPException(403, "Doğrulama başarısız.")
-
-
-@webhook_router.post("/whatsapp")
-async def whatsapp_webhook_receive(request: Request, db: AsyncSession = Depends(get_db)):
-    try:
-        data = await request.json()
-        for entry in data.get("entry", []):
-            for change in entry.get("changes", []):
-                value = change.get("value", {})
-                for status_update in value.get("statuses", []):
-                    msg_id     = status_update.get("id")
-                    new_status = status_update.get("status")  # sent | delivered | read | failed
-
-                    if not msg_id or not new_status:
-                        continue
-
-                    status_map = {
-                        "sent":      WorkOrderWhatsappStatus.SENT,
-                        "delivered": WorkOrderWhatsappStatus.DELIVERED,
-                        "read":      WorkOrderWhatsappStatus.READ,
-                        "failed":    WorkOrderWhatsappStatus.FAILED,
-                    }
-                    mapped = status_map.get(new_status)
-                    if not mapped:
-                        continue
-
-                    result = await db.execute(
-                        select(WorkOrderWhatsappMessage).where(
-                            WorkOrderWhatsappMessage.whatsapp_message_id == msg_id
-                        )
-                    )
-                    wa_msg = result.scalar_one_or_none()
-                    if wa_msg:
-                        wa_msg.status = mapped
-                        await db.commit()
-    except Exception:
-        pass
-    return {"status": "ok"}

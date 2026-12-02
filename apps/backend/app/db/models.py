@@ -824,26 +824,6 @@ class OutboundEmailDeadLetter(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now, nullable=False, index=True)
 
 
-class OutboundWhatsAppAudit(SQLModel, table=True):
-    __tablename__ = "outbound_whatsapp_audits"
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
-    phone_number: str = Field(max_length=50, index=True)
-    template_name: str = Field(max_length=120, index=True)
-    provider_message_id: Optional[str] = Field(default=None, max_length=255, index=True)
-    conversation_id: Optional[str] = Field(default=None, max_length=255, index=True)
-    pricing_category: Optional[str] = Field(default=None, max_length=100)
-    status: str = Field(default="queued", max_length=40, index=True)
-    error_message: Optional[str] = Field(default=None, max_length=2000)
-    payload_json: Optional[str] = Field(default=None)
-    created_at: datetime = Field(default_factory=utc_now, nullable=False)
-    updated_at: Optional[datetime] = Field(default=None, sa_column_kwargs={"onupdate": utc_now})
-    delivered_at: Optional[datetime] = None
-    read_at: Optional[datetime] = None
-
-
-
 class PlatformPlan(SQLModel, table=True):
     __tablename__ = "platform_plans"
 
@@ -1196,7 +1176,7 @@ class WorkOrderType(str, Enum):
 class WorkOrderStatus(str, Enum):
     PLANNED           = "planned"            # Planlanacak
     DRAFT             = "draft"              # Taslak
-    SENT              = "sent"               # WhatsApp Gönderildi
+    SENT              = "sent"               # Gönderildi
     STARTED           = "started"            # İşe Başlandı
     COMPLETED         = "completed"          # Tamamlandı
     FAILED            = "failed"             # Tamamlanmadı
@@ -1218,14 +1198,6 @@ class WorkOrderPhotoType(str, Enum):
     AFTER      = "after"       # Sonrası
     COMPLETION = "completion"  # Tamamlanma
     ISSUE      = "issue"       # Sorun
-
-
-class WorkOrderWhatsappStatus(str, Enum):
-    QUEUED    = "queued"
-    SENT      = "sent"
-    DELIVERED = "delivered"
-    READ      = "read"
-    FAILED    = "failed"
 
 
 class WorkOrder(SQLModel, table=True):
@@ -1281,7 +1253,6 @@ class WorkOrder(SQLModel, table=True):
     public_links:        List["WorkOrderPublicLink"]      = Relationship(back_populates="work_order")
     photos:               List["WorkOrderPhoto"]           = Relationship(back_populates="work_order")
     service_forms:        List["WorkOrderServiceForm"]     = Relationship(back_populates="work_order")
-    whatsapp_messages:    List["WorkOrderWhatsappMessage"] = Relationship(back_populates="work_order")
     activities:           List["WorkOrderActivity"]        = Relationship(back_populates="work_order")
     reports:              List["WorkOrderReport"]          = Relationship(back_populates="work_order")
     stages:               List["WorkOrderStage"]           = Relationship(back_populates="work_order")
@@ -1343,26 +1314,6 @@ class WorkOrderServiceForm(SQLModel, table=True):
     uploaded_at:      datetime       = Field(default_factory=utc_now, nullable=False)
 
     work_order: Mapped["WorkOrder"] = Relationship(back_populates="service_forms")
-
-
-class WorkOrderWhatsappMessage(SQLModel, table=True):
-    """WhatsApp mesaj gönderim kaydı."""
-
-    __tablename__ = "work_order_whatsapp_messages"
-
-    id:                   UUID                    = Field(default_factory=uuid4, primary_key=True)
-    work_order_id:        UUID                    = Field(foreign_key="work_orders.id", index=True)
-    to_phone:             str                     = Field(max_length=30)
-    whatsapp_message_id:  Optional[str]           = Field(default=None, max_length=255, index=True)
-    status:               WorkOrderWhatsappStatus = Field(
-        default=WorkOrderWhatsappStatus.QUEUED,
-        sa_column=Column(String(30), nullable=False, index=True),
-    )
-    error_message:        Optional[str]           = Field(default=None, max_length=1000)
-    sent_at:              Optional[datetime]       = Field(default=None)
-    updated_at:           datetime                = Field(default_factory=utc_now, sa_column_kwargs={"onupdate": utc_now})
-
-    work_order: Mapped["WorkOrder"] = Relationship(back_populates="whatsapp_messages")
 
 
 class WorkOrderActivity(SQLModel, table=True):
