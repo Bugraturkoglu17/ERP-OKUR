@@ -1086,6 +1086,50 @@ async def _set_members(db: AsyncSession, project: InstallationProject, user_ids:
                        title="Projeye atandınız", body=f"{project.name} projesine atandınız.")
 
 
+@router.get("/by-store/{store_id}/documents")
+async def store_project_documents(store_id: UUID, db: AsyncSession = Depends(get_db),
+                                  user: User = Depends(get_current_user)) -> list[dict]:
+    """Mağaza kartı için: mağazanın projelerine eklenen belgeler, projeye göre gruplu (salt okunur).
+
+    Görünürlük proje listesiyle aynıdır: yönetici firmadaki tüm projeleri, saha kullanıcısı
+    yalnızca atandığı projeleri görür. Belgeler kopyalanmaz; silme/değiştirme proje içinden yapılır.
+    """
+    if _is_manager(user):
+        tenant_id = await _tenant_id(db, user)
+        query = select(InstallationProject).where(InstallationProject.tenant_id == tenant_id)
+    else:
+        query = select(InstallationProject).where(
+            InstallationProject.tenant_id == user.tenant_id,
+            InstallationProject.id.in_(select(InstallationProjectMember.project_id).where(
+                InstallationProjectMember.user_id == user.id)))
+    projects = (await db.execute(query.where(InstallationProject.store_id == store_id)
+                                 .order_by(InstallationProject.created_at.desc()))).scalars().all()
+    if not projects:
+        return []
+    ids = [p.id for p in projects]
+    docs = (await db.execute(select(InstallationProjectDocument).where(
+        InstallationProjectDocument.project_id.in_(ids))
+        .order_by(InstallationProjectDocument.uploaded_at.desc()))).scalars().all()
+    stage_names = dict((await db.execute(select(InstallationProjectStage.id, InstallationProjectStage.name).where(
+        InstallationProjectStage.project_id.in_(ids)))).all())
+    by_project: dict[UUID, list[dict]] = {}
+    for d in docs:
+        try:
+            url = await storage.generate_presigned_url(d.file_key, download_name=d.file_name)
+        except IOError:
+            url = None
+        by_project.setdefault(d.project_id, []).append({
+            "id": d.id, "doc_type": d.doc_type, "doc_type_label": DOC_TYPES.get(d.doc_type, d.doc_type),
+            "stage_name": stage_names.get(d.stage_id), "file_name": d.file_name, "mime_type": d.mime_type,
+            "file_size_bytes": d.file_size_bytes, "uploaded_by_name": d.uploaded_by_name,
+            "uploaded_at": _iso(d.uploaded_at), "url": url,
+        })
+    return [
+        {"project_id": p.id, "project_name": p.name, "status": p.status, "documents": by_project[p.id]}
+        for p in projects if by_project.get(p.id)
+    ]
+
+
 @router.post("", status_code=201)
 async def create_project(body: ProjectCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
     _require_manager(user)

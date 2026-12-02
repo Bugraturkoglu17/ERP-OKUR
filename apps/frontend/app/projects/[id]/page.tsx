@@ -24,6 +24,7 @@ import { ToolbarDock } from "@/components/ui/toolbar-dock";
 import ServisFormTab from "./ServisFormTab";
 import WorkOrdersTab from "./WorkOrdersTab";
 import VisualInventoryTab from "./VisualInventoryTab";
+import ProjectDocsSection, { type StoreProjectDocGroup } from "./ProjectDocsSection";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -379,6 +380,7 @@ export default function MagazaDetailPage() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [docs,    setDocs]    = useState<Document[]>([]);
+  const [projectDocGroups, setProjectDocGroups] = useState<StoreProjectDocGroup[]>([]);
   // Bir dosya silinince (tüm sekmelerdeki "≡ > Sil") listeden hemen çıkar.
   const removeDoc = (docId: string) => setDocs((prev) => prev.filter((d) => d.id !== docId));
   const [loading, setLoading] = useState(true);
@@ -401,9 +403,11 @@ export default function MagazaDetailPage() {
     Promise.all([
       apiGet<Project>(`/projects/${id}`).catch(() => null),
       apiGet<Document[]>(`/documents/project/${id}`).catch(() => [] as Document[]),
-    ]).then(([p, d]) => {
+      apiGet<StoreProjectDocGroup[]>(`/installation-projects/by-store/${id}/documents`).catch(() => [] as StoreProjectDocGroup[]),
+    ]).then(([p, d, pd]) => {
       setProject(p);
       setDocs(Array.isArray(d) ? d : []);
+      setProjectDocGroups(Array.isArray(pd) ? pd : []);
     }).finally(() => setLoading(false));
   }, [id]);
 
@@ -451,13 +455,17 @@ export default function MagazaDetailPage() {
   const extra = parseDesc(project.description);
   const phones = [extra.tel1, extra.tel2, extra.tel3, extra.tel4].filter((t) => t && t.trim());
 
+  // Projeler ekranında bu mağazanın projelerine eklenen belgeler (salt okunur, projeye göre gruplu)
+  const projectDocCount = projectDocGroups.reduce((sum, g) => sum + g.documents.length, 0);
+  const projectHrefBase = isManager ? "/manager/projeler" : isUser ? "/user/projeler" : null;
+
   const visualInventoryDocs = docs.filter((d) => getDocCategory(d.doc_type) === "visual_inventory");
   const fieldReportDocs     = docs.filter((d) => d.doc_type === "field_report");
 
   const tabCounts: Record<TabKey, number | null> = {
     identity:          null,
     "work-orders":     null,
-    project_files:     allProjectDocs.length       || null,
+    project_files:     (allProjectDocs.length + projectDocCount) || null,
     visual_inventory:  visualInventoryDocs.length  || null,
     servisform:        fieldReportDocs.length       || null,
     other:             otherDocs.length            || null,
@@ -587,8 +595,12 @@ export default function MagazaDetailPage() {
             <div className="space-y-4">
               <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/50 px-4 py-3">
                 <AlertCircle className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
-                <p className="text-xs text-muted-foreground">Bu alan mağazaya bağlanmış dosyaları görüntülemek içindir. Dosya ekleme işlemleri Genel Arşiv üzerinden yapılır.</p>
+                <p className="text-xs text-muted-foreground">Bu alan mağazaya bağlanmış dosyaları ve mağazanın projelerine eklenen belgeleri gösterir. Mağazaya dosya ekleme Genel Arşiv üzerinden, projeye belge ekleme projenin kendi sayfasından yapılır.</p>
               </div>
+              <ProjectDocsSection groups={projectDocGroups} projectHrefBase={projectHrefBase} />
+              {projectDocCount > 0 && allProjectDocs.length > 0 && (
+                <h3 className="pt-2 text-sm font-semibold text-foreground">Mağazaya bağlanan dosyalar</h3>
+              )}
               {/* Filtre Chipleri */}
               {allProjectDocs.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -612,7 +624,9 @@ export default function MagazaDetailPage() {
                   ))}
                 </div>
               )}
-              <DocList docs={filteredProjectDocs} archiveHref={archiveHref} onDeleted={removeDoc} />
+              {(allProjectDocs.length > 0 || projectDocCount === 0) && (
+                <DocList docs={filteredProjectDocs} archiveHref={archiveHref} onDeleted={removeDoc} />
+              )}
             </div>
           )}
 
