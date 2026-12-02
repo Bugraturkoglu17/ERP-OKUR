@@ -15,22 +15,8 @@ from uuid import UUID
 from app.core.config import settings
 from app.core.database import get_db
 from app.db.models import OutboundWhatsAppAudit
-from app.core.workers.tasks import send_whatsapp_message_task
 
 logger = logging.getLogger(__name__)
-
-class TestTemplateRequest(BaseModel):
-    tenant_id: UUID
-    phone_number: str
-    technician_name: str
-    project_name: str
-    form_token: Optional[str] = None
-    form_url: Optional[str] = None
-    template_name: str = "servis_gorev_atamasi_v2"
-    location_lat: Optional[str] = "41.0082"
-    location_long: Optional[str] = "28.9784"
-    location_name: Optional[str] = "Proje Konumu"
-    location_address: Optional[str] = "İstanbul, Türkiye"
 
 router = APIRouter()
 
@@ -122,83 +108,3 @@ async def receive_webhook(
     except Exception as e:
         logger.error(f"Error processing WhatsApp webhook: {str(e)}")
         return Response(content="EVENT_RECEIVED", status_code=200)
-
-@router.post("/test-template")
-async def test_template(
-    body: TestTemplateRequest,
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Uçtan uca WhatsApp şablon test endpoint'i.
-    Servis görev ataması şablonu (servis_gorev_atamasi) gönderimi için kuyruğa atar.
-    """
-    components = []
-    
-    if body.template_name == "servis_gorev_atamasi_v2":
-        components = [
-            {
-                "type": "header",
-                "parameters": [
-                    {
-                        "type": "location",
-                        "location": {
-                            "latitude": body.location_lat,
-                            "longitude": body.location_long,
-                            "name": body.location_name,
-                            "address": body.location_address
-                        }
-                    }
-                ]
-            },
-            {
-                "type": "body",
-                "parameters": [
-                    {"type": "text", "text": body.technician_name or "-"},
-                    {"type": "text", "text": body.project_name or "-"}
-                ]
-            },
-            {
-                "type": "button",
-                "sub_type": "url",
-                "index": "0",
-                "parameters": [
-                    {"type": "text", "text": body.form_token or "-"}
-                ]
-            }
-        ]
-    else:
-        components = [
-            {
-                "type": "body",
-                "parameters": [
-                    {"type": "text", "text": body.technician_name or "-"},
-                    {"type": "text", "text": body.project_name or "-"},
-                    {"type": "text", "text": body.form_url or "-"}
-                ]
-            }
-        ]
-
-    payload = {
-        "components": components
-    }
-    
-    audit = OutboundWhatsAppAudit(
-        tenant_id=body.tenant_id,
-        phone_number=body.phone_number,
-        template_name=body.template_name,
-        status="queued",
-        payload_json=json.dumps(payload, ensure_ascii=False)
-    )
-    
-    db.add(audit)
-    await db.commit()
-    await db.refresh(audit)
-    
-    # Celery kuyruğuna audit ID gönder
-    send_whatsapp_message_task.delay(str(audit.id))
-    
-    return {
-        "audit_id": str(audit.id),
-        "status": "queued",
-        "message": "Template sending task enqueued successfully."
-    }
