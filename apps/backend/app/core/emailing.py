@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from email.utils import parseaddr
 from typing import Any, Sequence
@@ -15,6 +16,8 @@ from app.db.models import (
     PlatformTenantSettings,
     TenantEmailMode,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -231,6 +234,10 @@ def enqueue_tenant_email(
     text: str,
     html: str | None = None,
 ) -> None:
+    if not settings.EMAIL_ENABLED:
+        logger.info("E-posta gönderimi kapalı (EMAIL_ENABLED=false); %s gönderilmedi.", template)
+        return
+
     from app.core.workers.tasks import send_tenant_email_task
 
     recipients = [addr.strip().lower() for addr in to if addr and addr.strip()]

@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     EMAIL_FROM_DEFAULT: str = "noreply@okur.local"
     EMAIL_FROM_NAME_DEFAULT: str = "OKUR ERP"
     EMAIL_REPLY_TO_DEFAULT: Optional[str] = None
+    # Otomatik e-postalar kapalı (Aralık 2026). Açmak için ortamda EMAIL_ENABLED=true;
+    # worker kapalıysa EMAIL_ASYNC_ENABLED=false da verilmeli.
+    EMAIL_ENABLED: bool = False
     EMAIL_ASYNC_ENABLED: bool = True
     EMAIL_MAX_RETRIES: int = 3
     EMAIL_RETRY_DELAY_SECONDS: int = 60
