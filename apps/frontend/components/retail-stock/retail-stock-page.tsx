@@ -62,14 +62,33 @@ const amount = (value: string | number) => (Number.isFinite(Number(value)) ? for
 
 const initialForm = {
   name: "", plate: "", assignedUserId: "", sku: "", category: "", unit: "adet",
-  minStock: "0", materialId: "", vehicleId: "", quantity: "", reference: "", note: "",
+  minStock: "0", unitPrice: "", materialId: "", vehicleId: "", quantity: "", reference: "", note: "",
 };
+
+/**
+ * Birim fiyat girişi: son ayraç ondalık sayılır, öncekiler (binlik) atılır; en fazla 4 ondalık
+ * (sunucu Numeric(14,4) tutar). "1.250,50" → "1250,50", "27.183" → "27,183".
+ */
+const sanitizePriceInput = (raw: string) => {
+  const cleaned = raw.replace(/[^0-9.,]/g, "");
+  const separator = Math.max(cleaned.lastIndexOf(","), cleaned.lastIndexOf("."));
+  if (separator === -1) return cleaned.slice(0, 10);
+  const whole = cleaned.slice(0, separator).replace(/[.,]/g, "").slice(0, 10);
+  return `${whole},${cleaned.slice(separator + 1).slice(0, 4)}`;
+};
+/** Boşsa null (fiyat yok), değilse API için noktalı değer. */
+const priceForApi = (raw: string) => {
+  const value = Number(raw.trim().replace(",", "."));
+  return raw.replace(/[.,]/g, "").trim() && Number.isFinite(value) ? String(value) : null;
+};
+const priceForInput = (value?: string | null) =>
+  value ? Number(value).toLocaleString("tr-TR", { maximumFractionDigits: 4, useGrouping: false }) : "";
 
 const NONE = "none";
 const DEPOT_GROUP_LABEL = { main: "Ana depo", vehicle: "Araç depoları" } as const;
 const ACTION_TITLE: Record<Action, string> = {
   main: "Ana depo oluştur", vehicle: "Araç deposu ekle", material: "Malzeme ekle",
-  opening: "Ana depoya stok girişi", assign: "Araca çalışan ata", threshold: "Kritik stok eşiği",
+  opening: "Ana depoya stok girişi", assign: "Araca çalışan ata", threshold: "Stok kartını düzenle",
 };
 
 function StatCard({ icon: Icon, label, value, caption, onClick }: { icon: typeof Boxes; label: string; value: string; caption: string; onClick?: () => void }) {
@@ -213,7 +232,7 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
   function openThreshold(row: Material) {
     setError(""); setSuccess("");
     setForm({ ...initialForm, materialId: row.id, name: `${row.sku} – ${row.name}`, unit: row.unit,
-      minStock: Number(row.min_stock) > 0 ? amount(row.min_stock) : "" });
+      minStock: Number(row.min_stock) > 0 ? amount(row.min_stock) : "", unitPrice: priceForInput(row.unit_price) });
     setAction("threshold");
   }
 
@@ -241,10 +260,12 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
         await apiPost("/retail-stock/materials", {
           sku: form.sku, name: form.name.trim(), category: form.category.trim() || null,
           unit: form.unit.trim(), min_stock: form.minStock.trim() && form.minStock.trim() !== "0" ? quantityForApi(form.minStock) : "0",
+          unit_price: priceForApi(form.unitPrice),
         });
       } else if (action === "threshold") {
         await apiPatch(`/retail-stock/materials/${form.materialId}`, {
           min_stock: form.minStock.trim() && form.minStock.trim() !== "0" ? quantityForApi(form.minStock) : "0",
+          unit_price: priceForApi(form.unitPrice),
         });
       } else if (action === "assign") {
         await apiPatch(`/retail-stock/depots/${form.vehicleId}`, { assigned_user_id: form.assignedUserId || null });
@@ -255,7 +276,7 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
         });
       }
       setAction(null);
-      setSuccess(action === "threshold" ? `Kritik stok eşiği kaydedildi: ${form.name}` : "İşlem kaydedildi; stok bakiyesi ve hareket geçmişi güncellendi.");
+      setSuccess(action === "threshold" ? `Stok kartı kaydedildi: ${form.name}` : "İşlem kaydedildi; stok bakiyesi ve hareket geçmişi güncellendi.");
       await loadAll();
       if (createdDepot) setSelectedDepotId(createdDepot.id);
       else await refreshStock(selectedDepotId);
@@ -522,6 +543,11 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
                 <Field><FieldLabel htmlFor="ds-birim">Birim</FieldLabel><Input id="ds-birim" required value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} placeholder="adet / metre / kg" /></Field>
                 <Field><FieldLabel htmlFor="ds-kategori">Kategori</FieldLabel><Input id="ds-kategori" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} placeholder="Soğutma" /></Field>
                 <Field><FieldLabel htmlFor="ds-esik">Kritik stok eşiği</FieldLabel><Input id="ds-esik" inputMode="decimal" autoComplete="off" value={form.minStock} onChange={(event) => setForm({ ...form, minStock: sanitizeQuantityInput(event.target.value) })} /></Field>
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor="ds-fiyat">Birim fiyat <span className="font-normal text-muted-foreground">(isteğe bağlı)</span></FieldLabel>
+                  <Input id="ds-fiyat" inputMode="decimal" autoComplete="off" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 485 veya 27,183" />
+                  <FieldDescription>Bir {form.unit.trim() || "birim"} için fiyat. Proje ve iş emri maliyetleri bu fiyatla hesaplanır; saha çalışanları fiyatı görmez.</FieldDescription>
+                </Field>
               </div>
             )}
             {action === "threshold" && (
@@ -531,6 +557,11 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
                   <FieldLabel htmlFor="ds-esik2">Kritik stok eşiği ({form.unit})</FieldLabel>
                   <Input id="ds-esik2" autoFocus inputMode="decimal" autoComplete="off" value={form.minStock} onChange={(event) => setForm({ ...form, minStock: sanitizeQuantityInput(event.target.value) })} placeholder="örn. 10 veya 2,5" />
                   <FieldDescription>Bir depodaki miktar bu değere eşit ya da altına düştüğünde malzeme kritik stok olarak işaretlenir. Boş bırakır veya 0 yazarsanız uyarı kapanır. Eşik ana depoya ve tüm araçlara aynı uygulanır.</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="ds-fiyat2">Birim fiyat (1 {form.unit} için)</FieldLabel>
+                  <Input id="ds-fiyat2" inputMode="decimal" autoComplete="off" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 485 veya 27,183" />
+                  <FieldDescription>Proje maliyetleri güncel fiyatla hesaplandığı için değişiklik, bu malzemeyi kullanan açık ve kapanmış projelerin maliyetine de yansır. Boş bırakırsanız fiyat kaldırılır; saha çalışanları fiyatı görmez.</FieldDescription>
                 </Field>
               </>
             )}

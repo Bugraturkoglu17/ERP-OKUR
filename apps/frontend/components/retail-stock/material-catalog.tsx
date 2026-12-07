@@ -26,7 +26,7 @@ const SORTERS: Record<SortKey, (a: CatalogMaterial, b: CatalogMaterial) => numbe
 
 /**
  * Malzeme kataloğu: tanımlı tüm stok kartları ve bilgileri. Depodan bağımsızdır, miktar göstermez;
- * hangi depoda ne kadar olduğu "Stok Durumu" sekmesindedir. Yönetici kritik stok eşiğini buradan düzenler.
+ * hangi depoda ne kadar olduğu "Stok Durumu" sekmesindedir. Yönetici birim fiyatı ve kritik stok eşiğini buradan düzenler.
  */
 export function MaterialCatalog({ materials, manager, onEditThreshold }: {
   materials: CatalogMaterial[]; manager: boolean; onEditThreshold: (material: CatalogMaterial) => void;
@@ -94,7 +94,9 @@ export function MaterialCatalog({ materials, manager, onEditThreshold }: {
             <TableCell className="text-xs text-muted-foreground">{item.brand || "—"}</TableCell>
             <TableCell className="text-xs text-muted-foreground">{item.category || "—"}</TableCell>
             <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{item.unit}</TableCell>
-            {manager && <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">{price(item.unit_price)}</TableCell>}
+            {manager && <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+              <Button variant="link" size="sm" onClick={() => onEditThreshold(item)} className="h-auto p-0 text-xs tabular-nums text-foreground hover:text-[#d90070]">{item.unit_price ? price(item.unit_price) : "Fiyat gir"}</Button>
+            </TableCell>}
             <TableCell className="whitespace-nowrap text-right text-xs">
               {manager
                 ? <Button variant="link" size="sm" onClick={() => onEditThreshold(item)} className="h-auto p-0 text-xs text-muted-foreground hover:text-[#d90070]">{Number(item.min_stock) > 0 ? `${formatQuantity(item.min_stock)} ${item.unit}` : "Eşik belirle"}</Button>

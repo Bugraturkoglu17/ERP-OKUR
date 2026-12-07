@@ -78,6 +78,8 @@ class MaterialCreate(BaseModel):
 
 class MaterialUpdate(BaseModel):
     min_stock: StockLevel
+    # Gönderilirse birim fiyat güncellenir; null fiyatı kaldırır. Gönderilmezse değişmez.
+    unit_price: Price | None = None
 
 
 class StockEntry(BaseModel):
@@ -328,7 +330,7 @@ async def create_material(body: MaterialCreate, db: AsyncSession = Depends(get_d
 
 @router.patch("/materials/{material_id}")
 async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
-    """Stok kartının kritik stok eşiği; 0 = kritik stok uyarısı kapalı."""
+    """Stok kartının kritik stok eşiği (0 = uyarı kapalı) ve birim fiyatı."""
     _require_manager(user)
     tenant_id = await _tenant_id(db, user)
     material = (await db.execute(select(RetailMaterial).where(
@@ -336,8 +338,11 @@ async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncSess
     if material is None:
         raise HTTPException(status_code=404, detail="Stok kartı bulunamadı.")
     material.min_stock = body.min_stock
+    if "unit_price" in body.model_fields_set:
+        material.unit_price = body.unit_price
     await db.commit()
-    return {"id": material.id, "sku": material.sku, "name": material.name, "min_stock": material.min_stock}
+    return {"id": material.id, "sku": material.sku, "name": material.name,
+            "min_stock": material.min_stock, "unit_price": material.unit_price}
 
 
 @router.get("/stock")
