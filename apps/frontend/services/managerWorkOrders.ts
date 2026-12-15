@@ -12,6 +12,16 @@ export const CREATABLE_CATEGORIES: WorkOrderCategory[] = ["ariza", "tadilat", "p
 export const PRIORITY_LABEL: Record<WorkOrderPriority, string> = {
   normal: "Normal", important: "Önemli", critical: "Kritik",
 };
+export type WorkOrderServiceType = "warranty" | "out_of_warranty" | "periodic_general" | "periodic_heavy";
+export const SERVICE_TYPE_LABEL: Record<WorkOrderServiceType, string> = {
+  warranty: "Garantili", out_of_warranty: "Garanti Dışı",
+  periodic_general: "Periyodik Genel Bakım", periodic_heavy: "Periyodik Ağır Bakım",
+};
+export type WorkOrderNotificationMethod = "phone" | "email" | "whatsapp" | "sms" | "miss_portal" | "monitoring";
+export const NOTIFICATION_METHOD_LABEL: Record<WorkOrderNotificationMethod, string> = {
+  phone: "Telefon", email: "Mail", whatsapp: "WhatsApp", sms: "SMS",
+  miss_portal: "Miss Portal", monitoring: "İzleme",
+};
 export const STATUS_LABEL: Record<WorkOrderStatus, string> = {
   planned: "Planlanacak", in_progress: "Devam Ediyor",
   completed: "Tamamlandı", cancelled: "İptal Edildi",
@@ -22,14 +32,16 @@ type BackendWorkOrder = {
   project_region?: string; project_city?: string; project_address?: string;
   work_type: string; title: string; description?: string;
   assigned_to_name?: string; assigned_to_user_id?: string;
-  priority: string; status: string; due_date?: string;
+  priority: string; service_type?: string | null; notification_method?: string | null; status: string; due_date?: string;
   created_at: string; updated_at: string; photo_count?: number; has_critical_report?: boolean; progress_pct?: number;
   installation_project_id?: string | null; installation_project_name?: string | null;
 };
 
 export type WorkOrder = {
   id: string; title: string; description: string; category: WorkOrderCategory;
-  priority: WorkOrderPriority; status: WorkOrderStatus; rawStatus: string;
+  priority: WorkOrderPriority; service_type: WorkOrderServiceType | null;
+  notification_method: WorkOrderNotificationMethod | null;
+  status: WorkOrderStatus; rawStatus: string;
   store_id: string; store_name: string; store_code: string;
   store_region: string; store_city: string; store_address: string;
   assigned_to: string; assigned_to_name: string; due_date: string | null;
@@ -73,6 +85,8 @@ function normalizeWorkOrder(item: BackendWorkOrder): WorkOrder {
     description: item.description ?? "",
     category: CATEGORY_FROM_API[item.work_type] ?? "ariza",
     priority: PRIORITY_FROM_API[item.priority] ?? "normal",
+    service_type: item.service_type && item.service_type in SERVICE_TYPE_LABEL ? item.service_type as WorkOrderServiceType : null,
+    notification_method: item.notification_method && item.notification_method in NOTIFICATION_METHOD_LABEL ? item.notification_method as WorkOrderNotificationMethod : null,
     status: normalizeStatus(item.status),
     rawStatus: item.status,
     store_id: item.project_id,
@@ -150,7 +164,9 @@ export async function getCepDepots(): Promise<CepDepot[]> {
 
 export type CreateWorkOrderPayload = {
   title: string; description: string; category: WorkOrderCategory;
-  priority: WorkOrderPriority; store_id: string; assigned_to: string;
+  priority: WorkOrderPriority; service_type: WorkOrderServiceType | null;
+  notification_method: WorkOrderNotificationMethod | null;
+  store_id: string; assigned_to: string;
   due_date: string | null; stock_depot_id: string;
   /** Projeye bağlı montaj iş emri: malzeme projenin deposundan düşer. */
   installation_project_id?: string | null;
@@ -165,6 +181,8 @@ export async function createWorkOrder(payload: CreateWorkOrderPayload): Promise<
     assigned_to_user_id: payload.assigned_to,
     stock_depot_id: payload.stock_depot_id,
     priority: PRIORITY_TO_API[payload.priority],
+    service_type: payload.service_type,
+    notification_method: payload.notification_method,
     due_date: payload.due_date,
     installation_project_id: payload.installation_project_id ?? null,
   });
@@ -173,12 +191,14 @@ export async function createWorkOrder(payload: CreateWorkOrderPayload): Promise<
 
 export async function updateWorkOrder(
   id: string,
-  payload: Partial<Pick<CreateWorkOrderPayload, "title" | "description" | "priority" | "assigned_to" | "due_date">>,
+  payload: Partial<Pick<CreateWorkOrderPayload, "title" | "description" | "priority" | "service_type" | "notification_method" | "assigned_to" | "due_date">>,
 ): Promise<WorkOrder> {
   const body: Record<string, unknown> = {};
   if (payload.title !== undefined) body.title = payload.title;
   if (payload.description !== undefined) body.description = payload.description;
   if (payload.priority !== undefined) body.priority = PRIORITY_TO_API[payload.priority];
+  if (payload.service_type !== undefined) body.service_type = payload.service_type;
+  if (payload.notification_method !== undefined) body.notification_method = payload.notification_method;
   if (payload.assigned_to !== undefined) body.assigned_to_user_id = payload.assigned_to;
   if (payload.due_date !== undefined) body.due_date = payload.due_date;
   return normalizeWorkOrder(await apiPatch<BackendWorkOrder>(`/work-orders/${id}`, body));

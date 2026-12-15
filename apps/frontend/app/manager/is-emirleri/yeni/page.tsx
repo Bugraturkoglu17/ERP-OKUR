@@ -17,6 +17,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/shadcn/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/shadcn/input-group";
 import { Progress } from "@/components/shadcn/progress";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/shadcn/select";
 import { Separator } from "@/components/shadcn/separator";
 import { Spinner } from "@/components/shadcn/spinner";
 import { Textarea } from "@/components/shadcn/textarea";
@@ -26,9 +27,10 @@ import { StoreFormModal, defaultStoreForm } from "@/components/store/store-form-
 import { getStoreById } from "@/services/stores";
 import { getProject, type ProjectDetail } from "@/services/installationProjects";
 import {
-  CATEGORY_LABEL, CREATABLE_CATEGORIES, PRIORITY_LABEL, createWorkOrder, getCepDepots,
+  CATEGORY_LABEL, CREATABLE_CATEGORIES, PRIORITY_LABEL, SERVICE_TYPE_LABEL, NOTIFICATION_METHOD_LABEL, createWorkOrder, getCepDepots,
   getTeamUsers, getWorkOrderSummary, type CepDepot, type TeamUser,
-  type WorkOrderCategory, type WorkOrderPriority,
+  type WorkOrderCategory, type WorkOrderPriority, type WorkOrderServiceType,
+  type WorkOrderNotificationMethod,
 } from "@/services/managerWorkOrders";
 import { getRequestErrorMessage } from "@/lib/api";
 import { uploadFormData } from "@/lib/upload";
@@ -39,6 +41,9 @@ import { DraftNotice } from "@/components/ui/draft-notice";
 type FormState = {
   category: WorkOrderCategory | "";
   priority: WorkOrderPriority;
+  /** Eski taslaklarda yok; boş = seçilmedi. */
+  serviceType?: WorkOrderServiceType | "";
+  notificationMethod?: WorkOrderNotificationMethod | "";
   store: StoreOption | null;
   title: string;
   description: string;
@@ -48,7 +53,7 @@ type FormState = {
 };
 
 const initialForm: FormState = {
-  category: "", priority: "normal", store: null,
+  category: "", priority: "normal", serviceType: "", notificationMethod: "", store: null,
   title: "", description: "", dueDate: "", assigneeId: "", depotId: "",
 };
 
@@ -175,7 +180,8 @@ export default function NewWorkOrderPage() {
     try {
       const created = await createWorkOrder({
         title: form.title.trim(), description: form.description.trim(),
-        category: form.category, priority: form.priority,
+        category: form.category, priority: form.priority, service_type: form.serviceType || null,
+        notification_method: form.notificationMethod || null,
         store_id: form.store.id, assigned_to: form.assigneeId,
         due_date: form.dueDate || null, stock_depot_id: form.depotId,
         installation_project_id: project?.id ?? null,
@@ -277,6 +283,30 @@ export default function NewWorkOrderPage() {
                   {Object.entries(PRIORITY_LABEL).map(([value, label]) => <ToggleGroupItem key={value} value={value} className={optionItemClass}>{label}</ToggleGroupItem>)}
                 </ToggleGroup>
               </FieldSet>
+              <div className="grid gap-6 sm:grid-cols-2 sm:gap-4">
+              <Field>
+                <FieldLabel htmlFor="ie-servis-turu">Servis Türü</FieldLabel>
+                <Select value={form.serviceType ?? ""} onValueChange={(value) => setForm((current) => ({ ...current, serviceType: value as WorkOrderServiceType }))}>
+                  <SelectTrigger id="ie-servis-turu" className="w-full"><SelectValue placeholder="Servis türünü seçin" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {Object.entries(SERVICE_TYPE_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="ie-bildirim-sekli">Bildirim Şekli</FieldLabel>
+                <Select value={form.notificationMethod ?? ""} onValueChange={(value) => setForm((current) => ({ ...current, notificationMethod: value as WorkOrderNotificationMethod }))}>
+                  <SelectTrigger id="ie-bildirim-sekli" className="w-full"><SelectValue placeholder="Bildirim şeklini seçin" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {Object.entries(NOTIFICATION_METHOD_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+              </div>
               <Field>
                 <FieldLabel>Mağaza</FieldLabel>
                 <FieldDescription>Mağaza adı veya koduyla arayın.</FieldDescription>
@@ -382,6 +412,8 @@ export default function NewWorkOrderPage() {
                   <div><dt className="text-xs text-sidebar-foreground/60">İş</dt><dd className="mt-0.5 font-medium">{form.title}</dd></div>
                   <div><dt className="text-xs text-sidebar-foreground/60">Mağaza</dt><dd className="mt-0.5">{form.store?.name}</dd></div>
                   <div><dt className="text-xs text-sidebar-foreground/60">İş Tipi / Öncelik</dt><dd className="mt-0.5">{form.category ? CATEGORY_LABEL[form.category] : "Seçilmedi"} · {PRIORITY_LABEL[form.priority]}</dd></div>
+                  <div><dt className="text-xs text-sidebar-foreground/60">Servis Türü</dt><dd className="mt-0.5">{form.serviceType ? SERVICE_TYPE_LABEL[form.serviceType] : "Seçilmedi"}</dd></div>
+                  <div><dt className="text-xs text-sidebar-foreground/60">Bildirim Şekli</dt><dd className="mt-0.5">{form.notificationMethod ? NOTIFICATION_METHOD_LABEL[form.notificationMethod] : "Seçilmedi"}</dd></div>
                   <div><dt className="text-xs text-sidebar-foreground/60">Termin</dt><dd className="mt-0.5">{form.dueDate ? new Date(form.dueDate).toLocaleDateString("tr-TR") : "Belirtilmedi"}</dd></div>
                   <div><dt className="text-xs text-sidebar-foreground/60">Atanan</dt><dd className="mt-0.5">{selectedUser?.full_name || selectedUser?.email || "Seçilmedi"}</dd></div>
                   <div><dt className="text-xs text-sidebar-foreground/60">Cep Depo</dt><dd className="mt-0.5">{selectedDepot ? `${selectedDepot.plate} · ${selectedDepot.name}` : "Seçilmedi"}</dd></div>

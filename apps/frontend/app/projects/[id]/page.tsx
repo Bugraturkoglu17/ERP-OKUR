@@ -21,7 +21,7 @@ import {
 import { apiGet, apiPatch } from "@/lib/api";
 import { useDocActions } from "@/hooks/use-doc-actions";
 import { ToolbarDock } from "@/components/ui/toolbar-dock";
-import ServisFormTab from "./ServisFormTab";
+import ServisFormTab, { type WorkOrderServiceForm } from "./ServisFormTab";
 import WorkOrdersTab from "./WorkOrdersTab";
 import VisualInventoryTab from "./VisualInventoryTab";
 import ProjectDocsSection, { type StoreProjectDocGroup } from "./ProjectDocsSection";
@@ -381,6 +381,8 @@ export default function MagazaDetailPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [docs,    setDocs]    = useState<Document[]>([]);
   const [projectDocGroups, setProjectDocGroups] = useState<StoreProjectDocGroup[]>([]);
+  // İş emirlerine yüklenen servis formları (iş emrinde saklanır; burada yalnız listelenir).
+  const [workOrderForms, setWorkOrderForms] = useState<WorkOrderServiceForm[]>([]);
   // Bir dosya silinince (tüm sekmelerdeki "≡ > Sil") listeden hemen çıkar.
   const removeDoc = (docId: string) => setDocs((prev) => prev.filter((d) => d.id !== docId));
   const [loading, setLoading] = useState(true);
@@ -404,10 +406,12 @@ export default function MagazaDetailPage() {
       apiGet<Project>(`/projects/${id}`).catch(() => null),
       apiGet<Document[]>(`/documents/project/${id}`).catch(() => [] as Document[]),
       apiGet<StoreProjectDocGroup[]>(`/installation-projects/by-store/${id}/documents`).catch(() => [] as StoreProjectDocGroup[]),
-    ]).then(([p, d, pd]) => {
+      apiGet<WorkOrderServiceForm[]>(`/work-orders/store-service-forms/${id}`).catch(() => [] as WorkOrderServiceForm[]),
+    ]).then(([p, d, pd, wf]) => {
       setProject(p);
       setDocs(Array.isArray(d) ? d : []);
       setProjectDocGroups(Array.isArray(pd) ? pd : []);
+      setWorkOrderForms(Array.isArray(wf) ? wf : []);
     }).finally(() => setLoading(false));
   }, [id]);
 
@@ -467,7 +471,7 @@ export default function MagazaDetailPage() {
     "work-orders":     null,
     project_files:     (allProjectDocs.length + projectDocCount) || null,
     visual_inventory:  visualInventoryDocs.length  || null,
-    servisform:        fieldReportDocs.length       || null,
+    servisform:        (fieldReportDocs.length + workOrderForms.length) || null,
     other:             otherDocs.length            || null,
   };
 
@@ -646,7 +650,7 @@ export default function MagazaDetailPage() {
 
           {/* ── Servis Formları ── */}
           {tab === "servisform" && (
-            <ServisFormTab docs={fieldReportDocs} onDeleted={removeDoc} />
+            <ServisFormTab docs={fieldReportDocs} workOrderForms={workOrderForms} onDeleted={removeDoc} />
           )}
 
           {/* ── Diğer Dosyalar ── */}

@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Literal, Optional
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
@@ -146,6 +146,25 @@ class WorkOrderServiceFormRead(BaseModel):
     url:              Optional[str] = None
 
 
+ServiceType = Literal["warranty", "out_of_warranty", "periodic_general", "periodic_heavy"]
+SERVICE_TYPE_LABELS = {
+    "warranty": "Garantili",
+    "out_of_warranty": "Garanti Dışı",
+    "periodic_general": "Periyodik Genel Bakım",
+    "periodic_heavy": "Periyodik Ağır Bakım",
+}
+
+NotificationMethod = Literal["phone", "email", "whatsapp", "sms", "miss_portal", "monitoring"]
+NOTIFICATION_METHOD_LABELS = {
+    "phone": "Telefon",
+    "email": "Mail",
+    "whatsapp": "WhatsApp",
+    "sms": "SMS",
+    "miss_portal": "Miss Portal",
+    "monitoring": "İzleme",
+}
+
+
 class WorkOrderCreate(BaseModel):
     project_id:           UUID
     work_type:            str
@@ -158,6 +177,8 @@ class WorkOrderCreate(BaseModel):
     assigned_to_user_id:  UUID
     stock_depot_id:       UUID
     priority:             str = "normal"
+    service_type:         Optional[ServiceType] = None
+    notification_method:  Optional[NotificationMethod] = None
     location_url:         Optional[str]  = None
     due_date:             Optional[str]  = None
     # Kurulum projesine bağlı iş emri: mağaza ve depo projeden alınır.
@@ -181,6 +202,10 @@ class WorkOrderRead(BaseModel):
     assigned_to_user_id:   Optional[UUID] = None
     stock_depot_id:        Optional[UUID] = None
     priority:              str
+    service_type:          Optional[str] = None
+    service_type_label:    Optional[str] = None
+    notification_method:   Optional[str] = None
+    notification_method_label: Optional[str] = None
     status:                str
     status_label:          str
     location_url:          Optional[str] = None
@@ -259,6 +284,9 @@ class WorkOrderUpdate(BaseModel):
     assigned_to_user_id: Optional[UUID] = None
     stock_depot_id:    Optional[UUID] = None
     priority:          Optional[str] = None
+    # Gönderilirse değişir; null servis türünü kaldırır. Gönderilmezse değişmez.
+    service_type:      Optional[ServiceType] = None
+    notification_method: Optional[NotificationMethod] = None
     due_date:          Optional[str] = None
     status:            Optional[str] = None
 
@@ -538,6 +566,10 @@ def _enrich(
         assigned_to_user_id=getattr(wo, "assigned_to_user_id", None),
         stock_depot_id=getattr(wo, "stock_depot_id", None),
         priority=priority,
+        service_type=wo.service_type,
+        service_type_label=SERVICE_TYPE_LABELS.get(wo.service_type) if wo.service_type else None,
+        notification_method=wo.notification_method,
+        notification_method_label=NOTIFICATION_METHOD_LABELS.get(wo.notification_method) if wo.notification_method else None,
         status=status,
         status_label=STATUS_LABELS.get(status, status),
         location_url=wo.location_url,
@@ -618,6 +650,8 @@ async def create_work_order(
         project_linked_by=user.id if installation else None,
         project_link_stage_id=(await _current_stage_id(db, installation.id)) if installation else None,
         priority=payload.priority or "normal",
+        service_type=payload.service_type,
+        notification_method=payload.notification_method,
         status=WorkOrderStatus.PLANNED.value,
         location_url=payload.location_url,
         due_date=_parse_date(payload.due_date),
@@ -1116,6 +1150,48 @@ async def list_service_forms(
     return out
 
 
+class StoreServiceFormRead(WorkOrderServiceFormRead):
+    work_order_id:     UUID
+    work_order_title:  str
+    work_order_status: str
+
+
+@router.get("/store-service-forms/{store_id}", response_model=List[StoreServiceFormRead])
+async def list_store_service_forms(
+    store_id: UUID,
+    db:   AsyncSession = Depends(get_db),
+    user: User         = Depends(get_current_user),
+):
+    """Mağaza kartı: bu mağazanın iş emirlerine yüklenen servis formları (yeniden eskiye).
+
+    Tümünü görme yetkisi olmayan kullanıcı yalnız kendisine atanan iş emirlerinin formlarını görür.
+    """
+    query = (
+        select(WorkOrderServiceForm, WorkOrder)
+        .join(WorkOrder, WorkOrder.id == WorkOrderServiceForm.work_order_id)
+        .where(WorkOrder.project_id == store_id)
+        .order_by(desc(WorkOrderServiceForm.uploaded_at))
+    )
+    if user.tenant_id:
+        query = query.where(WorkOrder.tenant_id == user.tenant_id)
+    if not _can_view_all_work_orders(user):
+        query = query.where(WorkOrder.assigned_to_user_id == user.id)
+    out = []
+    for form, wo in (await db.execute(query)).all():
+        try:
+            url = await storage.generate_presigned_url(form.file_key)
+        except Exception:
+            url = form.file_url
+        out.append(StoreServiceFormRead(
+            id=form.id, file_name=form.file_name, file_size_bytes=form.file_size_bytes,
+            uploaded_by_name=form.uploaded_by_name, uploaded_at=form.uploaded_at,
+            year=form.year, month=form.month, url=url,
+            work_order_id=wo.id, work_order_title=wo.title,
+            work_order_status=STATUS_LABELS.get(_workflow_value(wo.status), _workflow_value(wo.status)),
+        ))
+    return out
+
+
 SERVICE_FORM_MAX_BYTES = 15 * 1024 * 1024
 PHOTO_MAX_BYTES = 25 * 1024 * 1024
 
@@ -1257,6 +1333,8 @@ async def update_work_order(
                 body=wo.title,
             )
     if payload.priority is not None:        wo.priority = payload.priority
+    if "service_type" in payload.model_fields_set: wo.service_type = payload.service_type
+    if "notification_method" in payload.model_fields_set: wo.notification_method = payload.notification_method
     if payload.due_date is not None:        wo.due_date = _parse_date(payload.due_date)
     if payload.status is not None:
         stages_r = await db.execute(

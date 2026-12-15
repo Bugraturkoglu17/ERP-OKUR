@@ -1223,6 +1223,14 @@ class WorkOrder(SQLModel, table=True):
         default=WorkOrderPriority.NORMAL,
         sa_column=Column(String(20), nullable=False, index=True),
     )
+    # Servis türü: warranty | out_of_warranty | periodic_general | periodic_heavy (eski kayıtlarda boş).
+    service_type:         Optional[str]       = Field(
+        default=None, sa_column=Column(String(30), nullable=True, index=True),
+    )
+    # Bildirim şekli: phone | email | whatsapp | sms | miss_portal | monitoring (eski kayıtlarda boş).
+    notification_method:  Optional[str]       = Field(
+        default=None, sa_column=Column(String(30), nullable=True, index=True),
+    )
     status:               WorkOrderStatus     = Field(
         default=WorkOrderStatus.DRAFT,
         sa_column=Column(String(30), nullable=False, index=True),

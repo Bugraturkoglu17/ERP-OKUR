@@ -33,6 +33,8 @@ type WorkOrder = {
   work_type: string; work_type_label: string; title: string; description?: string;
   assigned_to_name?: string;
   priority: string; status: string; status_label: string;
+  service_type_label?: string | null;
+  notification_method_label?: string | null;
   completion_notes?: string;
   sent_at?: string; started_at?: string; completed_at?: string;
   created_by_name?: string; created_at: string; due_date?: string;
@@ -1391,6 +1393,16 @@ export default function WorkOrderDetailPage() {
               <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${PRIORITY_COLOR[wo.priority]}`}>
                 {PRIORITY_LABEL[wo.priority] ?? wo.priority}
               </span>
+              {wo.service_type_label && (
+                <span className="text-[11px] font-medium border border-border rounded-full px-2 py-0.5 text-muted-foreground">
+                  {wo.service_type_label}
+                </span>
+              )}
+              {wo.notification_method_label && (
+                <span className="text-[11px] font-medium border border-border rounded-full px-2 py-0.5 text-muted-foreground">
+                  Bildirim: {wo.notification_method_label}
+                </span>
+              )}
               {hasCriticalReport && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-100">
                   <AlertTriangle className="h-3 w-3" /> Kritik Rapor
