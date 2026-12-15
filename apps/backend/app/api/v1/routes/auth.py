@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel
@@ -47,6 +47,16 @@ def _is_manager(user: User) -> bool:
 def _is_manager_tier_role(role_name: str) -> bool:
     """'admin' default_role'ü — frontend'de 'Yönetici' (Manager) olarak gösterilir."""
     return role_name == "admin"
+
+
+async def _sync_assignee_name(db: AsyncSession, user: User) -> None:
+    """İş emirleri atanan kişinin adını kopya olarak tutar (bildirim ve listelerde görünür);
+    kullanıcının adı değişince bu kopya da güncellenir, eski ad kalmaz."""
+    await db.execute(
+        update(WorkOrder)
+        .where(WorkOrder.assigned_to_user_id == user.id)
+        .values(assigned_to_name=user.full_name or user.email)
+    )
 
 
 async def _ensure_login_available(db: AsyncSession, user_id, *, email: str | None = None, phone: str | None = None) -> None:
@@ -306,6 +316,8 @@ async def update_me(
     if email is not None:
         user.email = email
     db.add(user)
+    if full_name is not None or email is not None:
+        await _sync_assignee_name(db, user)
     try:
         await db.commit()
     except IntegrityError:
@@ -572,6 +584,7 @@ async def update_user_details(
 
     if user_in.full_name is not None:
         user.full_name = upper_tr(user_in.full_name.strip())
+        await _sync_assignee_name(db, user)
     if user_in.phone is not None:
         normalized_phone = normalize_phone(user_in.phone)
         if not normalized_phone:
