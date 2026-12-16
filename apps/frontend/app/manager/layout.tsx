@@ -14,6 +14,7 @@ import {
   FolderKanban,
   HardHat,
   Wallet,
+  PackageCheck,
 } from "lucide-react";
 import { CorporateShell, type CorporateNavItem } from "@/components/layout/corporate-shell";
 import { useAuth } from "@/contexts/auth-context";
@@ -29,6 +30,7 @@ const BASE_NAV: CorporateNavItem[] = [
   { href: "/manager/genel-arsiv", label: "Genel Arşiv", icon: Archive },
   { href: "/manager/kullanicilar", label: "Kullanıcılar", icon: Users },
   { href: "/manager/personel-hakedis", label: "Personel Hakediş", icon: Wallet },
+  { href: "/manager/zimmet", label: "Zimmet", icon: PackageCheck },
   { href: "/manager/istatistikler", label: "İstatistikler", icon: PieChart },
   { href: "/manager/raporlar", label: "Raporlar", icon: BarChart3 },
 ];

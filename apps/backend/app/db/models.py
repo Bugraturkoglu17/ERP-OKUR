@@ -3,7 +3,7 @@ OKUR ERP — SQLModel Veritabanı Modelleri
 Teknoloji: SQLModel (SQLAlchemy 2.0 + Pydantic v2)
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import List, Optional, Literal
@@ -1627,7 +1627,12 @@ class PersonnelWorker(SQLModel, table=True):
 
 
 class PersonnelPayment(SQLModel, table=True):
-    """Bir iş emrinde bir kişiye girilen ücret: kişi ya kullanıcı (user_id) ya hesapsız personeldir (worker_id)."""
+    """Bir iş emrinde bir kişiye girilen ücret: kişi ya kullanıcı (user_id) ya hesapsız personeldir (worker_id).
+
+    Ücret iş emrinden bağımsızdır: hangi aya yazılacağı girildiği anda sabitlenen
+    work_completed_at'e göre belirlenir. İş emri silinirse ücret silinmez;
+    work_order_id boşaltılır, başlık/mağaza/iş türü wo_* alanlarına kopyalanır.
+    """
 
     __tablename__ = "personnel_payments"
     __table_args__ = (
@@ -1639,11 +1644,16 @@ class PersonnelPayment(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
-    work_order_id: UUID = Field(foreign_key="work_orders.id", index=True)
+    work_order_id: Optional[UUID] = Field(default=None, foreign_key="work_orders.id", index=True)
     user_id: Optional[UUID] = Field(default=None, foreign_key="users.id", index=True)
     worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id", index=True)
     amount: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
     note: Optional[str] = Field(default=None, max_length=500)
+    work_completed_at: datetime = Field(nullable=False, index=True)
+    wo_title: Optional[str] = Field(default=None, max_length=300)
+    wo_store_name: Optional[str] = Field(default=None, max_length=300)
+    wo_work_type: Optional[str] = Field(default=None, max_length=50)
+    wo_deleted_at: Optional[datetime] = Field(default=None)
     created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
     created_at: datetime = Field(default_factory=utc_now, nullable=False)
     updated_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
@@ -1657,13 +1667,100 @@ class PersonnelPaymentChange(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
-    work_order_id: UUID = Field(foreign_key="work_orders.id", index=True)
+    work_order_id: Optional[UUID] = Field(default=None, foreign_key="work_orders.id", index=True)
     user_id: Optional[UUID] = Field(default=None, foreign_key="users.id")
     worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id")
     old_amount: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 2), nullable=True))
     new_amount: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 2), nullable=True))
     changed_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
     changed_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+# ── Zimmet (demirbaş) ───────────────────────────────────────────────────────
+# Çalışana (kullanıcı veya hesapsız personel) teslim edilen demirbaşlar. Depo
+# stoğundan düşmez; iade edilen kalem silinmez, iade tarihiyle belgede kalır.
+
+class AssetItem(SQLModel, table=True):
+    __tablename__ = "asset_items"
+    __table_args__ = (UniqueConstraint("tenant_id", "code", name="uq_asset_item_tenant_code"),)
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    code: str = Field(max_length=20)
+    name: str = Field(max_length=200)
+    unit: str = Field(default="Adet", max_length=20)
+    is_active: bool = Field(default=True)
+    created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class AssetHolderProfile(SQLModel, table=True):
+    """Zimmet belgesinin personel kutusu: görev, departman, telefon, işe giriş, çıkış deposu."""
+
+    __tablename__ = "asset_holder_profiles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_asset_holder_user"),
+        UniqueConstraint("tenant_id", "worker_id", name="uq_asset_holder_worker"),
+        CheckConstraint("(user_id IS NULL) <> (worker_id IS NULL)", name="ck_asset_holder_person"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    user_id: Optional[UUID] = Field(default=None, foreign_key="users.id")
+    worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id")
+    position: Optional[str] = Field(default=None, max_length=100)
+    department: Optional[str] = Field(default=None, max_length=100)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    hire_date: Optional[date] = Field(default=None)
+    depot_name: Optional[str] = Field(default=None, max_length=100)
+    updated_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    updated_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class AssetDocument(SQLModel, table=True):
+    """Yazdırılan zimmet belgesi numarası: OKRZ-AAYY-0001; sıra firma içinde hiç sıfırlanmaz.
+
+    fingerprint belgenin içeriğidir (kişi, personel bilgileri, zimmet satırları); içerik
+    değişmeden yeniden yazdırılırsa aynı numara kullanılır.
+    """
+
+    __tablename__ = "asset_documents"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "seq", name="uq_asset_document_tenant_seq"),
+        CheckConstraint("(user_id IS NULL) <> (worker_id IS NULL)", name="ck_asset_document_person"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    seq: int = Field(nullable=False)
+    user_id: Optional[UUID] = Field(default=None, foreign_key="users.id", index=True)
+    worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id", index=True)
+    fingerprint: str = Field(max_length=64)
+    issued_at: datetime = Field(default_factory=utc_now, nullable=False)
+    created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+
+
+class AssetAssignment(SQLModel, table=True):
+    __tablename__ = "asset_assignments"
+    __table_args__ = (
+        CheckConstraint("(user_id IS NULL) <> (worker_id IS NULL)", name="ck_asset_assignment_person"),
+        CheckConstraint("quantity > 0", name="ck_asset_assignment_quantity"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    user_id: Optional[UUID] = Field(default=None, foreign_key="users.id", index=True)
+    worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id", index=True)
+    item_id: UUID = Field(foreign_key="asset_items.id", index=True)
+    serial_no: Optional[str] = Field(default=None, max_length=100)
+    quantity: int = Field(default=1)
+    assigned_on: date = Field(nullable=False)
+    note: Optional[str] = Field(default=None, max_length=300)
+    returned_on: Optional[date] = Field(default=None)
+    return_note: Optional[str] = Field(default=None, max_length=300)
+    created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
+    updated_at: datetime = Field(default_factory=utc_now, nullable=False)
 
 
 # ── Kurulum projeleri ("Proje" iş tipi) ─────────────────────────────────────

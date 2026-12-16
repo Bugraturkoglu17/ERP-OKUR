@@ -4,7 +4,10 @@ Kurallar (kullanıcı kararı, 16.12.2026):
   - Ücret yalnız tamamlanan (completed / approved) iş emrine girilir.
   - Taşerona verilmiş iş emirleri hakediş dışındadır.
   - Bir işe birden fazla personel eklenebilir; 0 ₺ "ücret yok" anlamında geçerlidir.
-  - Ay, işin tamamlandığı güne (Türkiye saati) göre belirlenir.
+  - Ay, işin tamamlandığı güne (Türkiye saati) göre belirlenir; bu tarih ücret girildiği
+    anda ücrete sabitlenir (work_completed_at). Ücret iş emrinden bağımsızdır: iş emri
+    silinse, yeniden açılsa ya da taşerona verilse de ücret kaybolmaz ve hakedişte
+    uyarı etiketiyle görünmeye devam eder (17.12.2026 kararı).
   - Yalnız yönetici/admin görür ve girer; saha kullanıcısı göremez.
   - Kişi ya programdaki kullanıcıdır ya da giriş hesabı olmayan personeldir
     (personnel_workers); ikisi "user:<id>" / "worker:<id>" anahtarıyla ayrılır.
@@ -28,7 +31,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, is_platform_admin
 from app.core.text import normalize_phone, upper_tr
 from app.db.models import (
-    PersonnelPayment, PersonnelPaymentChange, PersonnelWorker, Project, User, WorkOrder, utc_now,
+    AssetAssignment, AssetDocument, AssetHolderProfile, PersonnelPayment, PersonnelPaymentChange, PersonnelWorker, Project, User, WorkOrder, utc_now,
 )
 
 router = APIRouter()
@@ -203,6 +206,7 @@ async def _work_order_view(db: AsyncSession, wo: WorkOrder) -> dict:
     return {
         "eligible": _ineligible_reason(wo) is None,
         "reason": _ineligible_reason(wo),
+        "warning": _warning(wo) if rows else None,
         "assigned_user": {"key": _key("user", wo.assigned_to_user_id), "kind": "user",
                           "id": wo.assigned_to_user_id, "name": names.user(wo.assigned_to_user_id)}
         if wo.assigned_to_user_id else None,
@@ -249,6 +253,9 @@ async def list_workers(db: AsyncSession = Depends(get_db), user: User = Depends(
     with_history = set((await db.execute(
         select(PersonnelPaymentChange.worker_id).where(
             PersonnelPaymentChange.tenant_id == tenant_id, PersonnelPaymentChange.worker_id.is_not(None)).distinct()
+    )).scalars().all()) | set((await db.execute(
+        select(AssetAssignment.worker_id).where(
+            AssetAssignment.tenant_id == tenant_id, AssetAssignment.worker_id.is_not(None)).distinct()
     )).scalars().all())
     return [{**_worker_view(w), "job_count": counts.get(w.id, 0),
              "deletable": w.id not in counts and w.id not in with_history} for w in workers]
@@ -305,6 +312,10 @@ async def delete_worker(
         or (await db.execute(select(PersonnelPaymentChange.id).where(PersonnelPaymentChange.worker_id == w.id).limit(1))).first()
     if used:
         raise HTTPException(status_code=409, detail="Bu kişinin ücret kaydı veya geçmişi var; silinemez, pasife alabilirsiniz.")
+    if (await db.execute(select(AssetAssignment.id).where(AssetAssignment.worker_id == w.id).limit(1))).first() \
+            or (await db.execute(select(AssetDocument.id).where(AssetDocument.worker_id == w.id).limit(1))).first():
+        raise HTTPException(status_code=409, detail="Bu kişinin zimmet kaydı var; silinemez, pasife alabilirsiniz.")
+    await db.execute(delete(AssetHolderProfile).where(AssetHolderProfile.worker_id == w.id))
     await db.delete(w)
     await db.commit()
     return {"deleted": True}
@@ -329,8 +340,6 @@ async def save_work_order_payments(
     tenant_id = await _tenant_id(db, user)
     wo = await _work_order(db, tenant_id, work_order_id)
     reason = _ineligible_reason(wo)
-    if reason:
-        raise HTTPException(status_code=409, detail=reason)
 
     wanted = {(e.kind, e.person_id): e for e in body.entries}
     if len(wanted) != len(body.entries):
@@ -350,6 +359,10 @@ async def save_work_order_payments(
     existing = {_row_person(r): r for r in (await db.execute(
         select(PersonnelPayment).where(PersonnelPayment.work_order_id == wo.id).with_for_update()
     )).scalars().all()}
+    # Tamamlanmamış / taşerona verilmiş işte yeni kişi eklenemez; mevcut ücretler
+    # ise kaybolmasın diye düzeltilebilir veya bilerek kaldırılabilir.
+    if reason and any(person not in existing for person in wanted):
+        raise HTTPException(status_code=409, detail=reason)
     now = utc_now()
 
     def ids(kind: str, pid: UUID) -> dict:
@@ -370,7 +383,7 @@ async def save_work_order_payments(
         if row is None:
             db.add(PersonnelPayment(
                 id=uuid4(), tenant_id=tenant_id, work_order_id=wo.id, **ids(*person), amount=entry.amount,
-                note=entry.note, created_by=user.id, created_at=now, updated_by=user.id, updated_at=now,
+                note=entry.note, work_completed_at=wo.completed_at or now, created_by=user.id, created_at=now, updated_by=user.id, updated_at=now,
             ))
             log(person, None, entry.amount)
         elif row.amount != entry.amount or row.note != entry.note:
@@ -382,11 +395,38 @@ async def save_work_order_payments(
 
 
 def _month_filters(tenant_id: UUID, start: datetime, end: datetime) -> list:
+    """Ücreti girilmemiş işleri bulmak için: ayın tamamlanan, taşeronsuz iş emirleri."""
     return [
         WorkOrder.tenant_id == tenant_id, WorkOrder.status.in_(COMPLETED),
         WorkOrder.subcontractor_id.is_(None),
         WorkOrder.completed_at >= start, WorkOrder.completed_at < end,
     ]
+
+
+def _fee_filters(tenant_id: UUID, start: datetime, end: datetime) -> list:
+    """Ayın ücretleri: iş emrinin bugünkü durumuna değil, ücrete sabitlenen tarihe bakılır."""
+    return [
+        PersonnelPayment.tenant_id == tenant_id,
+        PersonnelPayment.work_completed_at >= start, PersonnelPayment.work_completed_at < end,
+    ]
+
+
+def _warning(wo: WorkOrder | None) -> str | None:
+    """Ücret sayılmaya devam eder; yönetici kontrol etsin diye iş emrindeki değişikliği söyler."""
+    if wo is None:
+        return "İş emri silindi"
+    if wo.subcontractor_id:
+        return "Taşerona verildi"
+    if wo.status == "cancelled":
+        return "İş emri iptal edildi"
+    if wo.status not in COMPLETED:
+        return "İş emri yeniden açıldı"
+    return None
+
+
+def _warning_sql():
+    """_warning'in SQL karşılığı: uyarılı ücretleri saymak için (outer join'li WorkOrder üzerinde)."""
+    return (WorkOrder.id.is_(None)) | (WorkOrder.subcontractor_id.is_not(None)) | (WorkOrder.status.not_in(COMPLETED))
 
 
 @router.get("/monthly")
@@ -398,35 +438,38 @@ async def monthly_summary(
     _require_manager(user)
     tenant_id = await _tenant_id(db, user)
     start, end = _month_bounds(month)
-    filters = _month_filters(tenant_id, start, end)
+    fees = _fee_filters(tenant_id, start, end)
 
     rows = (await db.execute(
-        select(PersonnelPayment.user_id, PersonnelPayment.worker_id, func.count(), func.sum(PersonnelPayment.amount))
-        .join(WorkOrder, WorkOrder.id == PersonnelPayment.work_order_id)
-        .where(*filters).group_by(PersonnelPayment.user_id, PersonnelPayment.worker_id)
+        select(PersonnelPayment.user_id, PersonnelPayment.worker_id, func.count(), func.sum(PersonnelPayment.amount),
+               func.count().filter(_warning_sql()))
+        .outerjoin(WorkOrder, WorkOrder.id == PersonnelPayment.work_order_id)
+        .where(*fees).group_by(PersonnelPayment.user_id, PersonnelPayment.worker_id)
     )).all()
     names = await _Names.load(db, [r[0] for r in rows], [r[1] for r in rows])
     people = []
-    for user_id, worker_id, count, total in rows:
+    for user_id, worker_id, count, total, warnings in rows:
         kind, pid = ("worker", worker_id) if worker_id else ("user", user_id)
         people.append({"key": _key(kind, pid), "kind": kind, "person_id": pid,
-                       "name": names.person(kind, pid), "job_count": count, "total": total})
+                       "name": names.person(kind, pid), "job_count": count, "total": total,
+                       "warning_count": warnings})
     people.sort(key=lambda p: p["name"].casefold())
 
     has_payment = select(PersonnelPayment.id).where(PersonnelPayment.work_order_id == WorkOrder.id).exists()
     missing = (await db.execute(
         select(WorkOrder.id, WorkOrder.title, WorkOrder.completed_at, WorkOrder.assigned_to_name, Project.name)
         .join(Project, Project.id == WorkOrder.project_id)
-        .where(*filters, ~has_payment).order_by(WorkOrder.completed_at)
+        .where(*_month_filters(tenant_id, start, end), ~has_payment).order_by(WorkOrder.completed_at)
     )).all()
 
     return {
         "month": month,
         "total": sum((p["total"] for p in people), Decimal("0")),
         "paid_job_count": (await db.execute(
-            select(func.count(func.distinct(PersonnelPayment.work_order_id)))
-            .join(WorkOrder, WorkOrder.id == PersonnelPayment.work_order_id).where(*filters)
+            select(func.count(func.distinct(func.coalesce(PersonnelPayment.work_order_id, PersonnelPayment.id))))
+            .where(*fees)
         )).scalar_one(),
+        "warning_count": sum(p["warning_count"] for p in people),
         "people": people,
         "missing": [{
             "work_order_id": r[0], "title": r[1], "completed_at": r[2],
@@ -454,19 +497,22 @@ async def monthly_person(
         name = _name(person)
         person_filter = PersonnelPayment.user_id == person_id
     rows = (await db.execute(
-        select(PersonnelPayment, WorkOrder.title, WorkOrder.work_type, WorkOrder.completed_at, Project.name)
-        .join(WorkOrder, WorkOrder.id == PersonnelPayment.work_order_id)
-        .join(Project, Project.id == WorkOrder.project_id)
-        .where(person_filter, *_month_filters(tenant_id, start, end))
-        .order_by(WorkOrder.completed_at)
+        select(PersonnelPayment, WorkOrder, Project.name)
+        .outerjoin(WorkOrder, WorkOrder.id == PersonnelPayment.work_order_id)
+        .outerjoin(Project, Project.id == WorkOrder.project_id)
+        .where(person_filter, *_fee_filters(tenant_id, start, end))
+        .order_by(PersonnelPayment.work_completed_at)
     )).all()
     items = []
-    for pay, title, work_type, completed_at, store in rows:
-        key = getattr(work_type, "value", work_type)
+    for pay, wo, store in rows:
+        key = getattr(wo.work_type, "value", wo.work_type) if wo else pay.wo_work_type
         items.append({
-            "work_order_id": pay.work_order_id, "title": title, "store_name": store,
-            "work_type_label": WORK_TYPE_LABELS.get(key, key), "completed_at": completed_at,
-            "amount": pay.amount, "note": pay.note,
+            "id": pay.id, "work_order_id": pay.work_order_id,
+            "title": wo.title if wo else (pay.wo_title or "Silinmiş iş emri"),
+            "store_name": store if wo else pay.wo_store_name,
+            "work_type_label": WORK_TYPE_LABELS.get(key, key) if key else None,
+            "completed_at": pay.work_completed_at,
+            "amount": pay.amount, "note": pay.note, "warning": _warning(wo),
         })
     return {
         "person": {"key": _key(kind, person_id), "kind": kind, "id": person_id, "name": name}, "month": month,

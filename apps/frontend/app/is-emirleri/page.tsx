@@ -10,6 +10,7 @@ import {
   Eye, Loader2, Plus, Search, Trash2, User, X, Zap,
 } from "lucide-react";
 import { apiDelete, apiGet } from "@/lib/api";
+import { PersonnelFeeDeleteNotice } from "@/components/work-order/personnel-payment-card";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -97,6 +98,7 @@ function DeleteModal({
           <p className="text-xs font-semibold text-slate-700 truncate">{wo.title}</p>
           <p className="text-[10px] text-slate-400">{wo.project_name}</p>
         </div>
+        <PersonnelFeeDeleteNotice workOrderId={wo.id} />
         {err && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{err}</p>}
         <div className="flex justify-end gap-2">
           <button onClick={onClose}

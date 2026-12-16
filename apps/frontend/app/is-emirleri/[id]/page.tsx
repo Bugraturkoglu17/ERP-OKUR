@@ -20,7 +20,7 @@ import { ZoomableImage } from "@/components/ui/zoomable-image";
 import { CompletionPanel, formatDateTime as formatCompletionTime, useWorkOrderCompletion } from "@/components/work-order/completion-panel";
 import { MaterialTitle } from "@/components/retail-stock/material-picker";
 import { ProjectLinkControl } from "@/components/work-order/project-link-control";
-import { PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
+import { PersonnelFeeDeleteNotice, PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
 import { BackLink } from "@/components/ui/back-link";
 import { useRefreshSignal } from "@/lib/refresh-signal";
 
@@ -1599,6 +1599,7 @@ export default function WorkOrderDetailPage() {
           <div className="w-full max-w-sm rounded-xl bg-card p-5 shadow-2xl">
             <p className="text-sm font-semibold text-foreground">Bu iş emrini silmek istediğinize emin misiniz?</p>
             <p className="mt-1.5 text-xs text-muted-foreground">İş emri, aşamaları, raporları ve fotoğrafları kalıcı olarak silinir. Bu işlem geri alınamaz.</p>
+            {isManager && <div className="mt-3"><PersonnelFeeDeleteNotice workOrderId={wo.id} /></div>}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"

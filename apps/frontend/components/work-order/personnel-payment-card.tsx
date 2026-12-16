@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { History, Loader2, Plus, Save, Trash2, UserPlus, Wallet, X } from "lucide-react";
+import { AlertTriangle, History, Loader2, Plus, Save, Trash2, UserPlus, Wallet, X } from "lucide-react";
 import { apiGet, apiPost, apiPut, getRequestErrorMessage } from "@/lib/api";
 import { formatServerDateTime } from "@/lib/utils";
 
@@ -77,8 +77,9 @@ export function PersonnelPaymentCard({ workOrderId, status }: { workOrderId: str
   const addRow = (s: Staff) => setRows((prev) => [...prev, { key: s.key, kind: s.kind, person_id: s.id, name: s.name, amount: "", note: "" }]);
 
   if (!view) return null;
-  if (!view.eligible) {
-    // Tamamlanmamış işte kart gösterilmez; taşeron işinde neden gösterildiği açıklanır.
+  if (!view.eligible && !view.entries.length) {
+    // Ücretsiz, tamamlanmamış işte kart gösterilmez; taşeron işinde neden gösterildiği açıklanır.
+    // Ücret girilmişse kart açık kalır: ücretler kaybolmaz, yönetici düzeltebilir/kaldırabilir.
     if (!["completed", "approved"].includes(status)) return null;
     return (
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
@@ -139,6 +140,13 @@ export function PersonnelPaymentCard({ workOrderId, status }: { workOrderId: str
         )}
       </div>
 
+      {!view.eligible && (
+        <p className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{view.reason} Girilmiş ücretler hakedişte sayılmaya devam ediyor; gerekirse buradan düzeltebilir veya kaldırabilirsiniz. Yeni personel eklenemez.</span>
+        </p>
+      )}
+
       <div className="mt-4 space-y-2">
         {rows.map((r, i) => (
           <div key={r.key} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-[1fr_140px_1fr_auto] sm:items-center">
@@ -165,7 +173,7 @@ export function PersonnelPaymentCard({ workOrderId, status }: { workOrderId: str
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        {newWorker ? (
+        {!view.eligible ? <span /> : newWorker ? (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2">
             <UserPlus className="h-4 w-4 text-amber-700" />
             <input autoFocus value={newWorker.name} maxLength={200} placeholder="Ad soyad" aria-label="Yeni personel adı"
@@ -236,5 +244,25 @@ export function PersonnelPaymentCard({ workOrderId, status }: { workOrderId: str
         </div>
       )}
     </div>
+  );
+}
+
+/** İş emri silme penceresinde: girilmiş personel ücretlerinin hakedişte kalacağını söyler. */
+export function PersonnelFeeDeleteNotice({ workOrderId }: { workOrderId: string }) {
+  const [info, setInfo] = useState<{ count: number; total: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    // Ücretleri yalnız yönetici görür; diğer roller için istek reddedilir ve uyarı gösterilmez.
+    apiGet<View>(`/personnel-payments/work-orders/${workOrderId}`)
+      .then((v) => { if (active && v.entries.length) setInfo({ count: v.entries.length, total: v.total }); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [workOrderId]);
+  if (!info) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
+      <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>Bu iş emrinde <b>{info.count} personel ücreti</b> var ({tl(info.total)}). Ücretler silinmez, Personel Hakediş&apos;te &quot;İş emri silindi&quot; etiketiyle kalır.</span>
+    </p>
   );
 }

@@ -27,7 +27,7 @@ from app.services.alerts import notify_critical_report
 from app.core.storage import storage, sanitize_filename
 from app.db.models import (
     InstallationProject, InstallationProjectStage,
-    Notification,
+    Notification, PersonnelPayment, PersonnelPaymentChange,
     Document, Project, Region, User, WorkOrder, WorkOrderActivity, WorkOrderPhoto,
     WorkOrderPublicLink, WorkOrderReport, WorkOrderReportPhoto, WorkOrderServiceForm,
     WorkOrderStage, WorkOrderStatus, WorkOrderType,
@@ -1447,6 +1447,21 @@ async def delete_work_order(
         title=f"İş emri silindi: {wo.title}",
         created_at=utc_now(),
     ))
+
+    # Personel ücretleri iş emrinden bağımsızdır: silinmez, hakedişte kalır. İş emri
+    # kaybolacağı için başlık / mağaza / iş türü ücrete kopyalanır, bağlantı boşaltılır.
+    store = await db.get(Project, wo.project_id) if wo.project_id else None
+    work_type = getattr(wo.work_type, "value", wo.work_type)
+    await db.execute(
+        update(PersonnelPayment).where(PersonnelPayment.work_order_id == work_order_id).values(
+            work_order_id=None, wo_title=(wo.title or "")[:300] or None,
+            wo_store_name=(store.name if store else None), wo_work_type=work_type, wo_deleted_at=utc_now(),
+        )
+    )
+    await db.execute(
+        update(PersonnelPaymentChange).where(PersonnelPaymentChange.work_order_id == work_order_id)
+        .values(work_order_id=None)
+    )
 
     # Henüz stoktan düşülmemiş (planlı) malzeme satırları iş emriyle birlikte silinir;
     # stok hareketi olan iş emri yukarıda zaten reddedildi.
