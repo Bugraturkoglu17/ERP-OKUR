@@ -18,6 +18,7 @@ import { Tabs, type TabItem } from "@/components/ui/Tabs";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { ZoomableImage } from "@/components/ui/zoomable-image";
 import { CompletionPanel, formatDateTime as formatCompletionTime, useWorkOrderCompletion } from "@/components/work-order/completion-panel";
+import { MaterialPriceCard } from "@/components/work-order/material-price-card";
 import { MaterialTitle } from "@/components/retail-stock/material-picker";
 import { ProjectLinkControl } from "@/components/work-order/project-link-control";
 import { PersonnelFeeDeleteNotice, PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
@@ -1097,7 +1098,12 @@ export default function WorkOrderDetailPage() {
                   c={completion}
                   closed={["completed", "approved", "cancelled", "failed"].includes(wo!.status)}
                   depotLabel={completion.lines[0]?.depot_plate ?? undefined}
+                  hideIssuedList={isManager}
                 />
+              )}
+              {stage.stage_order === 4 && isManager && (
+                <MaterialPriceCard workOrderId={wo!.id} depotLabel={completion.lines[0]?.depot_plate ?? undefined}
+                  refreshKey={completion.lines.map((line) => `${line.id}:${line.quantity}:${line.status}`).join("|")} />
               )}
               <div className={`rounded-xl border-2 p-4 transition-colors ${
                 isActive    ? "border-amber-200 bg-amber-50/30"
@@ -1358,7 +1364,7 @@ export default function WorkOrderDetailPage() {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-10">
+    <div className="max-w-4xl mx-auto space-y-3 pb-10">
 
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1381,10 +1387,10 @@ export default function WorkOrderDetailPage() {
       )}
 
       {/* Üst Özet Kartı */}
-      <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="flex flex-wrap items-center gap-2 mb-1.5">
               <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${statusCls}`}>
                 {workOrderStatusLabel(wo.status)}
               </span>
@@ -1451,7 +1457,7 @@ export default function WorkOrderDetailPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2.5 pt-2.5 border-t border-border">
           <div>
             <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Mağaza</p>
             <p className="text-sm font-semibold text-foreground mt-0.5 truncate">{wo.project_name ?? "Belirtilmedi"}</p>
@@ -1508,8 +1514,8 @@ export default function WorkOrderDetailPage() {
       {/* Personel ücreti (yalnız yönetici, iş tamamlandıktan sonra) → Personel Hakediş */}
       {isManager && <PersonnelPaymentCard workOrderId={wo.id} status={wo.status} />}
 
-      {/* Stoktan düşülen malzemeler (yönetici özeti) */}
-      {completion.lines.some(line => line.status === "issued") && (
+      {/* Stoktan düşülen malzemeler — yöneticide aynı liste "Malzeme Fiyatları" kartında olduğu için gizli */}
+      {!isManager && completion.lines.some(line => line.status === "issued") && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1633,7 +1639,7 @@ export default function WorkOrderDetailPage() {
       />
 
       {/* Sekme İçeriği */}
-      <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
         {/* Sekmeler bileşen olarak değil fonksiyon olarak çağrılır: sayfa içinde tanımlı bir
             bileşen her render'da yeni tür sayılır, alt ağaç sökülüp yeniden kurulur ve
             miktar alanına her tuş basışında odak kaybolup sayfa en üste kayar. */}

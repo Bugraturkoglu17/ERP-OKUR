@@ -107,6 +107,15 @@ async def save_planned_lines(
                 status_code=409,
                 detail=f"{material.name}: depoda {format_quantity(available)} {material.unit} var, {format_quantity(quantity)} yazıldı.",
             )
+    # Liste yeniden yazılırken yöneticinin bu işe özel girdiği fiyatlar kaybolmasın.
+    kept_prices = {
+        row.material_id: row for row in (await db.execute(select(WorkOrderMaterial).where(
+            WorkOrderMaterial.work_order_id == work_order.id, WorkOrderMaterial.movement_id.is_(None),
+            (WorkOrderMaterial.purchase_price_manual == True) | (WorkOrderMaterial.sale_price_manual == True),  # noqa: E712
+        ))).scalars().all()
+    }
+    kept_prices = {mid: (r.purchase_price, r.purchase_price_manual, r.sale_price, r.sale_price_manual)
+                   for mid, r in kept_prices.items()}
     await db.execute(delete(WorkOrderMaterial).where(
         WorkOrderMaterial.work_order_id == work_order.id, WorkOrderMaterial.movement_id.is_(None),
     ))
@@ -121,6 +130,9 @@ async def save_planned_lines(
             tenant_id=depot.tenant_id, work_order_id=work_order.id,
             depot_id=depot.id, material_id=material_id, quantity=quantity,
         )
+        if material_id in kept_prices:
+            (line.purchase_price, line.purchase_price_manual,
+             line.sale_price, line.sale_price_manual) = kept_prices[material_id]
         db.add(line)
         created.append(line)
     await db.flush()
@@ -160,6 +172,12 @@ async def issue_planned_lines(db: AsyncSession, *, work_order: WorkOrder, perfor
         line.movement_id = movement.id
         line.issued_at = utc_now()
         line.updated_at = utc_now()
+        # Fiyatlar bu işe sabitlenir: elle girilmemiş olanlara o günkü katalog fiyatı yazılır.
+        if not line.purchase_price_manual:
+            line.purchase_price = material.purchase_price
+        if not line.sale_price_manual:
+            line.sale_price = material.unit_price
+        line.prices_fixed_at = utc_now()
         issued.append(IssuedLine(material.name, material.unit, line.quantity))
     await db.flush()
     return issued

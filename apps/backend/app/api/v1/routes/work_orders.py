@@ -27,7 +27,7 @@ from app.services.alerts import notify_critical_report
 from app.core.storage import storage, sanitize_filename
 from app.db.models import (
     InstallationProject, InstallationProjectStage,
-    Notification, PersonnelPayment, PersonnelPaymentChange,
+    Notification, PersonnelPayment, PersonnelPaymentChange, WorkOrderMaterialPriceChange,
     Document, Project, Region, User, WorkOrder, WorkOrderActivity, WorkOrderPhoto,
     WorkOrderPublicLink, WorkOrderReport, WorkOrderReportPhoto, WorkOrderServiceForm,
     WorkOrderStage, WorkOrderStatus, WorkOrderType,
@@ -1121,6 +1121,132 @@ async def save_work_order_materials(
     return await _material_rows(db, wo.id)
 
 
+# ── İş emri malzeme fiyatları (yalnız yönetici) ──────────────────────────────
+# Satırın fiyatı: elle girilmiş ya da iş tamamlanınca sabitlenmiş değer; yoksa malzeme
+# kartının güncel fiyatı. Alış = malzemenin alış fiyatı, satış = birim fiyat.
+
+PriceIn = Annotated[Decimal, SchemaField(ge=0, max_digits=14, decimal_places=4)]
+
+
+class MaterialPricePatch(BaseModel):
+    """Gönderilen alan değişir; null o işe özel fiyatı kaldırır ve katalog fiyatına döner."""
+    purchase_price: Optional[PriceIn] = None
+    sale_price: Optional[PriceIn] = None
+
+
+def _is_manager(user: User) -> bool:
+    role = (user.default_role or "").lower()
+    return is_platform_admin(user) or role in {"admin", "manager"}
+
+
+def _money(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"))
+
+
+async def _material_price_view(db: AsyncSession, wo: WorkOrder) -> dict:
+    rows = (await db.execute(
+        select(WorkOrderMaterial, RetailMaterial)
+        .join(RetailMaterial, RetailMaterial.id == WorkOrderMaterial.material_id)
+        .where(WorkOrderMaterial.work_order_id == wo.id)
+        .order_by(RetailMaterial.name)
+    )).all()
+    lines = []
+    totals = {"purchase": Decimal("0"), "sale": Decimal("0")}
+    missing = {"purchase": 0, "sale": 0}
+    for line, material in rows:
+        out = {"id": line.id, "material_id": material.id, "sku": material.sku, "name": material.name,
+               "spec": material.spec, "unit": material.unit, "quantity": line.quantity,
+               "status": "issued" if line.movement_id else "planned", "issued_at": line.issued_at,
+               "fixed": line.prices_fixed_at is not None}
+        for field, own, catalog, manual in (
+            ("purchase", line.purchase_price, material.purchase_price, line.purchase_price_manual),
+            ("sale", line.sale_price, material.unit_price, line.sale_price_manual),
+        ):
+            price = own if own is not None else catalog
+            total = _money(line.quantity * price) if price is not None else None
+            out[f"{field}_price"] = price
+            out[f"{field}_catalog"] = catalog
+            out[f"{field}_manual"] = manual
+            out[f"{field}_total"] = total
+            if price is None:
+                missing[field] += 1
+            else:
+                totals[field] += total
+        out["profit"] = (out["sale_total"] or Decimal("0")) - (out["purchase_total"] or Decimal("0"))
+        lines.append(out)
+    profit = totals["sale"] - totals["purchase"]
+    changes = (await db.execute(
+        select(WorkOrderMaterialPriceChange, RetailMaterial.name, User.full_name)
+        .join(RetailMaterial, RetailMaterial.id == WorkOrderMaterialPriceChange.material_id)
+        .outerjoin(User, User.id == WorkOrderMaterialPriceChange.changed_by)
+        .where(WorkOrderMaterialPriceChange.work_order_id == wo.id)
+        .order_by(WorkOrderMaterialPriceChange.changed_at.desc()).limit(50)
+    )).all()
+    return {
+        "lines": lines,
+        "totals": {"purchase": totals["purchase"], "sale": totals["sale"], "profit": profit,
+                   "margin_pct": round(float(profit / totals["sale"] * 100), 1) if totals["sale"] else None},
+        "missing": missing,
+        "history": [{"material_name": name, "field": c.field, "old_price": c.old_price, "new_price": c.new_price,
+                     "reverted": c.reverted, "changed_by_name": who, "changed_at": c.changed_at}
+                    for c, name, who in changes],
+    }
+
+
+async def _manager_work_order(db: AsyncSession, user: User, work_order_id: UUID) -> WorkOrder:
+    if not _is_manager(user):
+        raise HTTPException(403, "Malzeme fiyatlarını yalnız yönetici görür.")
+    wo = await db.get(WorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(404, "İş emri bulunamadı.")
+    _ensure_work_order_access(wo, user)
+    return wo
+
+
+@router.get("/{work_order_id}/material-prices")
+async def get_material_prices(
+    work_order_id: UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    """İş emrindeki malzemelerin alış/satış fiyatları, toplamlar ve kâr (yalnız yönetici)."""
+    return await _material_price_view(db, await _manager_work_order(db, user, work_order_id))
+
+
+@router.patch("/{work_order_id}/material-prices/{line_id}")
+async def update_material_price(
+    work_order_id: UUID, line_id: UUID, body: MaterialPricePatch,
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    """Bu iş emrine özel alış/satış fiyatı girer ya da kaldırır; malzeme kartı değişmez."""
+    wo = await _manager_work_order(db, user, work_order_id)
+    line = await db.get(WorkOrderMaterial, line_id)
+    if line is None or line.work_order_id != wo.id:
+        raise HTTPException(404, "Malzeme satırı bulunamadı.")
+    material = await db.get(RetailMaterial, line.material_id)
+    now = utc_now()
+    for field in body.model_fields_set & {"purchase_price", "sale_price"}:
+        key = field.removesuffix("_price")
+        catalog = material.purchase_price if key == "purchase" else material.unit_price
+        old = getattr(line, field) if getattr(line, field) is not None else catalog
+        new = getattr(body, field)
+        if new is None:
+            # Katalog fiyatına dön: sabitlenmiş işte bugünkü katalog fiyatı, açık işte boş (güncel okunur).
+            setattr(line, field, catalog if line.prices_fixed_at else None)
+            setattr(line, f"{field}_manual", False)
+            new_value, reverted = catalog, True
+        else:
+            setattr(line, field, new)
+            setattr(line, f"{field}_manual", True)
+            new_value, reverted = new, False
+        if old != new_value or reverted:
+            db.add(WorkOrderMaterialPriceChange(
+                id=uuid4(), tenant_id=wo.tenant_id, work_order_id=wo.id, material_id=line.material_id,
+                field=key, old_price=old, new_price=new_value, reverted=reverted, changed_by=user.id, changed_at=now,
+            ))
+    line.updated_at = now
+    await db.commit()
+    return await _material_price_view(db, wo)
+
+
 @router.get("/{work_order_id}/service-forms", response_model=List[WorkOrderServiceFormRead])
 async def list_service_forms(
     work_order_id: UUID,
@@ -1489,7 +1615,7 @@ async def delete_work_order(
 
     for child_model in [
         WorkOrderActivity, WorkOrderServiceForm,
-        WorkOrderPublicLink, WorkOrderStage,
+        WorkOrderPublicLink, WorkOrderStage, WorkOrderMaterialPriceChange,
     ]:
         rows = await db.execute(
             select(child_model).where(child_model.work_order_id == work_order_id)

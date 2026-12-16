@@ -147,7 +147,8 @@ export function useWorkOrderCompletion(workOrderId: string | undefined, depotId:
 export type WorkOrderCompletion = ReturnType<typeof useWorkOrderCompletion>;
 
 /** Aşama listesinde "Tamamlandı" aşamasının hemen üstünde gösterilir. */
-export function CompletionPanel({ c, closed, depotLabel }: { c: WorkOrderCompletion; closed: boolean; depotLabel?: string }) {
+/** hideIssuedList: tamamlanmış işte stoktan düşülen liste gizlenir (yöneticide aynı liste fiyat kartında gösterilir). */
+export function CompletionPanel({ c, closed, depotLabel, hideIssuedList = false }: { c: WorkOrderCompletion; closed: boolean; depotLabel?: string; hideIssuedList?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const issued = c.lines.filter((line) => line.status === "issued");
   const chosen = useMemo(() => new Set(c.rows.map((row) => row.materialId)), [c.rows]);
@@ -213,7 +214,7 @@ export function CompletionPanel({ c, closed, depotLabel }: { c: WorkOrderComplet
       </section>
 
       {/* Kullanılan Malzemeler */}
-      <section className="rounded-xl border-2 border-border bg-card p-3 sm:p-4">
+      {!(closed && hideIssuedList && issued.length > 0) && <section className="rounded-xl border-2 border-border bg-card p-3 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <Boxes className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -278,7 +279,7 @@ export function CompletionPanel({ c, closed, depotLabel }: { c: WorkOrderComplet
             </div>
           </>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -1604,8 +1604,35 @@ class WorkOrderMaterial(SQLModel, table=True):
     quantity: Decimal = Field(sa_column=Column(Numeric(14, 3), nullable=False))
     movement_id: Optional[UUID] = Field(foreign_key="retail_movements.id", default=None)
     issued_at: Optional[datetime] = Field(default=None)
+    # İş emrine özel fiyatlar (birim başına; yalnız yönetici görür). Boşsa malzeme kartındaki
+    # güncel fiyat kullanılır. *_manual: yönetici bu işe özel elle girdi; malzeme kartı değişmez.
+    # İş tamamlanıp stok düşülünce o günkü fiyatlar buraya kopyalanır (prices_fixed_at) ve
+    # sonradan katalog fiyatı değişse de bu işin tutarı değişmez (17.12.2026 kararı).
+    purchase_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    sale_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    purchase_price_manual: bool = Field(default=False, nullable=False)
+    sale_price_manual: bool = Field(default=False, nullable=False)
+    prices_fixed_at: Optional[datetime] = Field(default=None)
     created_at: datetime = Field(default_factory=utc_now, nullable=False)
     updated_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class WorkOrderMaterialPriceChange(SQLModel, table=True):
+    """İş emri malzeme satırında elle yapılan fiyat değişikliklerinin geçmişi."""
+
+    __tablename__ = "work_order_material_price_changes"
+    __table_args__ = (CheckConstraint("field IN ('purchase', 'sale')", name="ck_wo_material_price_change_field"),)
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    work_order_id: UUID = Field(foreign_key="work_orders.id", index=True)
+    material_id: UUID = Field(foreign_key="retail_materials.id")
+    field: str = Field(max_length=10)
+    old_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    new_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    reverted: bool = Field(default=False, nullable=False)
+    changed_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    changed_at: datetime = Field(default_factory=utc_now, nullable=False)
 
 
 # ── Personel hakediş ─────────────────────────────────────────────────────────
