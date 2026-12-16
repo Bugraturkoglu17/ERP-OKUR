@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 
 export type CatalogMaterial = {
   id: string; sku: string; name: string; category: string | null; unit: string;
-  brand?: string | null; spec?: string | null; unit_price?: string | null; min_stock: string;
+  brand?: string | null; spec?: string | null; unit_price?: string | null; purchase_price?: string | null; min_stock: string;
 };
 
 type SortKey = "sku" | "name" | "category" | "brand";
@@ -77,11 +77,12 @@ export function MaterialCatalog({ materials, manager, onEditThreshold }: {
     <p className="mt-3 text-xs tabular-nums text-muted-foreground">{rows.length === 0 ? "Eşleşen malzeme yok" : `${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, rows.length)} / ${rows.length} malzeme`}</p>
 
     {visible.length > 0 && <div className="mt-2 overflow-hidden rounded-lg border">
-      <Table className="min-w-[760px]">
+      <Table className="min-w-[860px]">
         <TableHeader>
           <TableRow className="bg-muted/50">
             <TableHead>Kod</TableHead><TableHead>Malzeme</TableHead><TableHead>Tip</TableHead>
             <TableHead>Marka</TableHead><TableHead>Kategori</TableHead><TableHead>Birim</TableHead>
+            {manager && <TableHead className="text-right">Alış fiyatı</TableHead>}
             {manager && <TableHead className="text-right">Birim fiyat</TableHead>}
             <TableHead className="text-right">Kritik stok eşiği</TableHead>
           </TableRow>
@@ -94,6 +95,9 @@ export function MaterialCatalog({ materials, manager, onEditThreshold }: {
             <TableCell className="text-xs text-muted-foreground">{item.brand || "—"}</TableCell>
             <TableCell className="text-xs text-muted-foreground">{item.category || "—"}</TableCell>
             <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{item.unit}</TableCell>
+            {manager && <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+              <Button variant="link" size="sm" onClick={() => onEditThreshold(item)} className="h-auto p-0 text-xs tabular-nums text-foreground hover:text-[#d90070]">{item.purchase_price ? price(item.purchase_price) : "Fiyat gir"}</Button>
+            </TableCell>}
             {manager && <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
               <Button variant="link" size="sm" onClick={() => onEditThreshold(item)} className="h-auto p-0 text-xs tabular-nums text-foreground hover:text-[#d90070]">{item.unit_price ? price(item.unit_price) : "Fiyat gir"}</Button>
             </TableCell>}

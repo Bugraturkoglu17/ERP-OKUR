@@ -68,6 +68,7 @@ class MaterialCreate(BaseModel):
     brand: str | None = SchemaField(default=None, max_length=200)
     spec: str | None = SchemaField(default=None, max_length=255)
     unit_price: Price | None = None
+    purchase_price: Price | None = None
     min_stock: StockLevel = Decimal("0")
 
     @field_validator("sku")
@@ -80,6 +81,8 @@ class MaterialUpdate(BaseModel):
     min_stock: StockLevel
     # Gönderilirse birim fiyat güncellenir; null fiyatı kaldırır. Gönderilmezse değişmez.
     unit_price: Price | None = None
+    # Alış fiyatı da aynı kuralla (yalnız yönetici; kâr hesabında maliyet).
+    purchase_price: Price | None = None
 
 
 class StockEntry(BaseModel):
@@ -158,7 +161,7 @@ async def _can_view_depot(db: AsyncSession, user: User, depot: RetailDepot) -> b
 
 def _price_json(user: User, material: RetailMaterial) -> dict:
     # Fiyat yalnızca yöneticiye gösterilir; saha çalışanı listede fiyat görmez.
-    return {"unit_price": material.unit_price} if _manager(user) else {}
+    return {"unit_price": material.unit_price, "purchase_price": material.purchase_price} if _manager(user) else {}
 
 
 def _depot_json(depot: RetailDepot) -> dict:
@@ -340,9 +343,11 @@ async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncSess
     material.min_stock = body.min_stock
     if "unit_price" in body.model_fields_set:
         material.unit_price = body.unit_price
+    if "purchase_price" in body.model_fields_set:
+        material.purchase_price = body.purchase_price
     await db.commit()
-    return {"id": material.id, "sku": material.sku, "name": material.name,
-            "min_stock": material.min_stock, "unit_price": material.unit_price}
+    return {"id": material.id, "sku": material.sku, "name": material.name, "min_stock": material.min_stock,
+            "unit_price": material.unit_price, "purchase_price": material.purchase_price}
 
 
 @router.get("/stock")

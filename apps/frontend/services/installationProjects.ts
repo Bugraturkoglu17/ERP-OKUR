@@ -115,6 +115,10 @@ export type ProjectDetail = {
   created_at: string; completed_at: string | null;
   stages: ProjectStage[]; phases: ProjectPhase[]; documents: ProjectDocument[]; doc_types: Record<string, string>;
   materials: ProjectMaterial[]; planned_cost: string | null; used_cost: string | null;
+  /** Projede kullanılan tüm malzeme: satış tutarı (birim fiyat), maliyet (alış fiyatı) ve farkı. Yalnız yönetici. */
+  material_sale: string | null; material_cost: string | null; material_profit: string | null;
+  /** Kullanılan ama alış fiyatı girilmemiş malzemeler (maliyette 0 sayılır). */
+  missing_purchase_prices: string[];
   /** Projede kullanılan malzemeler: hangi depodan (ana depo / araç) ve hangi iş emrinde. */
   used_materials?: { sku: string; name: string; unit: string; quantity: string; depot: string;
     depot_kind: "main" | "vehicle"; work_order_id: string | null; work_order_title: string | null }[];

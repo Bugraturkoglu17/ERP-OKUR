@@ -661,13 +661,18 @@ export default function ProjectDetailPage() {
       {/* Özet yalnızca gösterir: düzenleme ve aşama seçimi Aşamalar sekmesindedir. */}
       {view === "ozet" && (
         <div className="space-y-4">
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {[
               { label: "İlerleme", value: `${phasesDone}/${phases.length} aşama` },
               { label: "Hedef bitiş", value: project.target_date ? formatServerDate(project.target_date) : "—" },
               { label: "Bütçe / teklif", value: project.budget ? `₺${money(project.budget)}` : "—" },
               { label: "Maliyet (hedef / gerçekleşen)", value: `₺${money(project.costs.target.total)} / ₺${money(project.costs.actual.total)}` },
-              ...(project.planned_cost === null ? [] : [{ label: "Malzeme (plan / gerçek)", value: `₺${money(project.planned_cost)} / ₺${money(project.used_cost)}` }]),
+              ...(project.material_cost === null ? [] : [
+                { label: "Malzeme maliyeti (alış)", value: `₺${money(project.material_cost)}` },
+                { label: "Malzeme satış tutarı", value: `₺${money(project.material_sale)}` },
+                { label: "Malzeme kârı", value: `₺${money(project.material_profit)}` },
+                { label: "Malzeme listesi (plan / gerçek)", value: `₺${money(project.planned_cost)} / ₺${money(project.used_cost)}` },
+              ]),
             ].map((tile) => (
               <Card key={tile.label}>
                 <CardContent className="px-4 py-3.5">
@@ -677,6 +682,12 @@ export default function ProjectDetailPage() {
               </Card>
             ))}
           </section>
+          {project.missing_purchase_prices?.length > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+              <b>{project.missing_purchase_prices.length} malzemenin alış fiyatı girilmemiş</b>; maliyette 0 sayıldı, kâr olduğundan yüksek görünebilir. Depo &amp; Stok → Malzeme kataloğundan girebilirsiniz:{" "}
+              <span className="text-amber-800">{project.missing_purchase_prices.slice(0, 5).join(", ")}{project.missing_purchase_prices.length > 5 ? ` ve ${project.missing_purchase_prices.length - 5} malzeme daha` : ""}</span>
+            </p>
+          )}
 
           <Card>
             <SectionHeader title="Proje durumu" right={

@@ -209,13 +209,18 @@ async def _production_numbers(db: AsyncSession, project_id: UUID) -> list[dict]:
              "created_at": _iso(r.created_at)} for r in rows]
 
 
-async def _material_cost_parts(db: AsyncSession, project_ids: list[UUID]) -> dict[UUID, dict[str, Decimal]]:
-    """Projenin otomatik malzeme maliyeti (katalog birim fiyatıyla), iki kaynaktan (27.11.2026):
+async def _material_cost_parts(db: AsyncSession, project_ids: list[UUID], price_column=None) -> dict[UUID, dict[str, Decimal]]:
+    """Projenin otomatik malzeme maliyeti, iki kaynaktan (27.11.2026).
+
+    Maliyet malzemenin ALIŞ fiyatıyla hesaplanır; alış fiyatı girilmemiş malzeme 0 sayılır ve
+    projede uyarı çıkar (17.12.2026 kararı). Birim fiyat firmanın satış fiyatıdır; price_column
+    ile verilirse aynı hesap satış tutarı için yapılır.
     - "vehicle": projeye bağlı iş emirlerinde çalışanın cep deposundan (araçtan) kullanılan malzeme,
     - "main": proje kapanışında "Üretim ve Montaj" malzeme listesinden ana depodan düşülen malzeme."""
     if not project_ids:
         return {}
-    price = RetailMovement.quantity * func.coalesce(RetailMaterial.unit_price, 0)
+    price = RetailMovement.quantity * func.coalesce(
+        price_column if price_column is not None else RetailMaterial.purchase_price, 0)
     out: dict[UUID, dict[str, Decimal]] = {}
     vehicle = (await db.execute(
         select(WorkOrder.installation_project_id, func.sum(price))
@@ -235,6 +240,21 @@ async def _material_cost_parts(db: AsyncSession, project_ids: list[UUID]) -> dic
             entry = out.setdefault(pid, {"vehicle": Decimal("0"), "main": Decimal("0")})
             entry[key] = Decimal(total or 0).quantize(Decimal("0.01"))
     return out
+
+
+async def _missing_purchase_prices(db: AsyncSession, project_id: UUID) -> list[str]:
+    """Projede kullanılan (araçtan veya ana depodan) ama alış fiyatı girilmemiş malzemeler."""
+    by_vehicle = select(RetailMovement.material_id).join(WorkOrder, WorkOrder.id == RetailMovement.work_order_id).where(
+        WorkOrder.installation_project_id == project_id, RetailMovement.kind == "use")
+    by_main = select(RetailMovement.material_id).where(
+        RetailMovement.installation_project_id == project_id, RetailMovement.kind == "use")
+    rows = (await db.execute(
+        select(RetailMaterial.sku, RetailMaterial.name).where(
+            RetailMaterial.purchase_price.is_(None),
+            or_(RetailMaterial.id.in_(by_vehicle), RetailMaterial.id.in_(by_main)))
+        .order_by(RetailMaterial.name)
+    )).all()
+    return [f"{sku} – {name}" for sku, name in rows]
 
 
 async def _linked_wo_costs(db: AsyncSession, project_ids: list[UUID]) -> dict[UUID, Decimal]:
@@ -411,6 +431,7 @@ async def _material_status(db: AsyncSession, project: InstallationProject) -> li
         rows.append({
             "id": line.id, "material_id": material.id, "sku": material.sku, "name": material.name,
             "spec": material.spec, "unit": material.unit, "unit_price": material.unit_price,
+            "purchase_price": material.purchase_price,
             "planned_quantity": line.planned_quantity, "in_depot": in_main, "used": used_qty,
             # Düşülmeden önce: ana depoda eksik kalan; düşüldükten sonra eksik yok.
             "missing": Decimal("0") if used_qty else max(Decimal("0"), line.planned_quantity - max(in_main, Decimal("0"))),
@@ -1058,7 +1079,7 @@ async def stage_task(stage_id: UUID, db: AsyncSession = Depends(get_db), user: U
         "stages": [{"order": s.stage_order, "name": s.name, "status": s.status} for s in stages],
         "documents": documents, "doc_types": DOC_TYPES,
         # Saha kullanıcısı fiyat görmez: malzeme listesi birim fiyatsız döner.
-        "materials": [{k: v for k, v in row.items() if k != "unit_price"} for row in materials],
+        "materials": [{k: v for k, v in row.items() if k not in ("unit_price", "purchase_price")} for row in materials],
         "work_orders": [{"id": wo.id, "title": wo.title, "status": _status_value(wo.status),
                          "assigned_to_name": wo.assigned_to_name} for wo in work_orders],
     }
@@ -1222,12 +1243,22 @@ async def get_project(project_id: UUID, db: AsyncSession = Depends(get_db), user
             "file_size_bytes": d.file_size_bytes, "uploaded_by_name": d.uploaded_by_name,
             "uploaded_at": _iso(d.uploaded_at), "url": url,
         })
-    planned_cost = sum((row["planned_quantity"] * (row["unit_price"] or 0) for row in materials), Decimal("0"))
-    used_cost = sum((row["used"] * (row["unit_price"] or 0) for row in materials), Decimal("0"))
+    # Malzeme listesi (plan / kullanılan): maliyet alış fiyatıyla, satış tutarı birim fiyatla.
+    planned_cost = sum((row["planned_quantity"] * (row["purchase_price"] or 0) for row in materials), Decimal("0"))
+    used_cost = sum((row["used"] * (row["purchase_price"] or 0) for row in materials), Decimal("0"))
+    planned_sale = sum((row["planned_quantity"] * (row["unit_price"] or 0) for row in materials), Decimal("0"))
+    used_sale = sum((row["used"] * (row["unit_price"] or 0) for row in materials), Decimal("0"))
+    # Projede kullanılan tüm malzemeler (araçtan + ana depodan): satış tutarı, maliyet ve alış fiyatı eksikleri.
+    material_sale = sum((await _material_cost_parts(db, [project.id], RetailMaterial.unit_price))
+                        .get(project.id, {"x": Decimal("0")}).values(), Decimal("0"))
+    material_cost = sum((await _material_cost_parts(db, [project.id]))
+                        .get(project.id, {"x": Decimal("0")}).values(), Decimal("0"))
+    missing_purchase = await _missing_purchase_prices(db, project.id)
     if not manager:
-        # Saha kullanıcısı katalog birim fiyatını görmez (maliyet kalemlerini görür).
-        materials = [{**row, "unit_price": None} for row in materials]
-        planned_cost = used_cost = None
+        # Saha kullanıcısı fiyat görmez (maliyet kalemlerini görür).
+        materials = [{**row, "unit_price": None, "purchase_price": None} for row in materials]
+        planned_cost = used_cost = planned_sale = used_sale = material_sale = material_cost = None
+        missing_purchase = []
     return {
         "id": project.id, "name": project.name, "description": project.description, "status": project.status,
         "project_type": project.project_type,
@@ -1246,6 +1277,10 @@ async def get_project(project_id: UUID, db: AsyncSession = Depends(get_db), user
         "stages": stage_rows, "documents": documents, "doc_types": DOC_TYPES,
         "phases": [{"code": code, "name": name} for code, name in PHASES],
         "materials": materials, "planned_cost": planned_cost, "used_cost": used_cost,
+        "planned_sale": planned_sale, "used_sale": used_sale,
+        "material_sale": material_sale, "material_cost": material_cost,
+        "material_profit": None if material_sale is None else material_sale - material_cost,
+        "missing_purchase_prices": missing_purchase,
         "used_materials": await _used_materials(db, project.id),
         "work_orders": [_work_order_row(wo, names, stage_names) for wo in work_orders],
     }

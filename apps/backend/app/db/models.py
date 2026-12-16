@@ -1540,6 +1540,8 @@ class RetailMaterial(SQLModel, table=True):
     spec: Optional[str] = Field(default=None, max_length=255)
     # Güncel birim fiyat (para birimi katalogda tutulmaz); saha çalışanına gösterilmez.
     unit_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    # Birim fiyat firmanın satış fiyatıdır; alış fiyatı OKUR'un malzemeyi aldığı fiyattır (kâr hesabı için).
+    purchase_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
     min_stock: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(14, 3), nullable=False))
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=utc_now, nullable=False)
