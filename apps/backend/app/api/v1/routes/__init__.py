@@ -9,7 +9,7 @@ from app.api.v1.routes import (
     procurement, field_reports,
     store_process, service_forms, progress_payments, approvals, invoice_records,
     work_orders, store_assignments, notifications, backup, push, retail_stock,
-    installation_projects, subcontractors,
+    installation_projects, subcontractors, personnel_payments,
 )
 
 router = APIRouter()
@@ -36,3 +36,4 @@ router.include_router(store_assignments.router,   prefix="",                  ta
 router.include_router(notifications.router,       prefix="/notifications",    tags=["notifications"])
 router.include_router(backup.router,              prefix="/backup",           tags=["backup"])
 router.include_router(push.router,                prefix="/push",             tags=["push"])
+router.include_router(personnel_payments.router, prefix="/personnel-payments", tags=["personnel-payments"])

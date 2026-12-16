@@ -20,6 +20,7 @@ import { ZoomableImage } from "@/components/ui/zoomable-image";
 import { CompletionPanel, formatDateTime as formatCompletionTime, useWorkOrderCompletion } from "@/components/work-order/completion-panel";
 import { MaterialTitle } from "@/components/retail-stock/material-picker";
 import { ProjectLinkControl } from "@/components/work-order/project-link-control";
+import { PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
 import { BackLink } from "@/components/ui/back-link";
 import { useRefreshSignal } from "@/lib/refresh-signal";
 
@@ -1503,6 +1504,9 @@ export default function WorkOrderDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Personel ücreti (yalnız yönetici, iş tamamlandıktan sonra) → Personel Hakediş */}
+      {isManager && <PersonnelPaymentCard workOrderId={wo.id} status={wo.status} />}
 
       {/* Stoktan düşülen malzemeler (yönetici özeti) */}
       {completion.lines.some(line => line.status === "issued") && (

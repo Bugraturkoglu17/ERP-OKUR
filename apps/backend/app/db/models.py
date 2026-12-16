@@ -1606,6 +1606,66 @@ class WorkOrderMaterial(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now, nullable=False)
 
 
+# ── Personel hakediş ─────────────────────────────────────────────────────────
+# Tamamlanan iş emrinde yöneticinin işe giden her personel için girdiği servis ücreti.
+# Ay sonunda personelin ödemesi bu kayıtların toplamıdır. Saha kullanıcısı göremez.
+
+class PersonnelWorker(SQLModel, table=True):
+    """Programa giriş hesabı olmayan çalışan (yardımcı vb.); yalnız hakediş için tutulur."""
+
+    __tablename__ = "personnel_workers"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    full_name: str = Field(max_length=200)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    note: Optional[str] = Field(default=None, max_length=300)
+    is_active: bool = Field(default=True)
+    created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
+    updated_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class PersonnelPayment(SQLModel, table=True):
+    """Bir iş emrinde bir kişiye girilen ücret: kişi ya kullanıcı (user_id) ya hesapsız personeldir (worker_id)."""
+
+    __tablename__ = "personnel_payments"
+    __table_args__ = (
+        UniqueConstraint("work_order_id", "user_id", name="uq_personnel_payment_work_order_user"),
+        UniqueConstraint("work_order_id", "worker_id", name="uq_personnel_payment_work_order_worker"),
+        CheckConstraint("amount >= 0", name="ck_personnel_payment_amount"),
+        CheckConstraint("(user_id IS NULL) <> (worker_id IS NULL)", name="ck_personnel_payment_person"),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    work_order_id: UUID = Field(foreign_key="work_orders.id", index=True)
+    user_id: Optional[UUID] = Field(default=None, foreign_key="users.id", index=True)
+    worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id", index=True)
+    amount: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    note: Optional[str] = Field(default=None, max_length=500)
+    created_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
+    updated_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    updated_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
+class PersonnelPaymentChange(SQLModel, table=True):
+    """Ücret ekleme/değiştirme/silme geçmişi (eski ve yeni tutar)."""
+
+    __tablename__ = "personnel_payment_changes"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    tenant_id: UUID = Field(foreign_key="tenants.id", index=True)
+    work_order_id: UUID = Field(foreign_key="work_orders.id", index=True)
+    user_id: Optional[UUID] = Field(default=None, foreign_key="users.id")
+    worker_id: Optional[UUID] = Field(default=None, foreign_key="personnel_workers.id")
+    old_amount: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 2), nullable=True))
+    new_amount: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 2), nullable=True))
+    changed_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
+    changed_at: datetime = Field(default_factory=utc_now, nullable=False)
+
+
 # ── Kurulum projeleri ("Proje" iş tipi) ─────────────────────────────────────
 # Yeni bir soğutma kurulumunun keşiften kapanışa kadar takibi. Bir proje bir
 # mağazaya/yere bağlıdır, sabit aşamalardan geçer ve kendi deposu (kind='project')
