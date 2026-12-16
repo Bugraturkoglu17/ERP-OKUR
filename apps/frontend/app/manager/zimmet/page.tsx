@@ -6,6 +6,7 @@ import { ChevronRight, Loader2, Search } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
 import { trDate } from "@/components/assets/zimmet-document";
 import { apiGet } from "@/lib/api";
+import { WorkerManager } from "../personel-hakedis/worker-list";
 import { ItemManager } from "./item-manager";
 
 type Person = {
@@ -41,7 +42,10 @@ export default function ZimmetPage() {
             <InfoHint text="Çalışanlara teslim edilen demirbaşlar. Kişiye tıklayıp zimmet ekleyin, iade alın ve imza için zimmet belgesini yazdırın. Zimmet depo stoğundan düşmez." />
           </h1>
         </div>
-        <ItemManager onChanged={() => setReload((n) => n + 1)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <WorkerManager onChanged={() => setReload((n) => n + 1)} />
+          <ItemManager onChanged={() => setReload((n) => n + 1)} />
+        </div>
       </div>
 
       <section className="space-y-2">

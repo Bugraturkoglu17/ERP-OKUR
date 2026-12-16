@@ -65,7 +65,7 @@ export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
 
   const setActive = (w: Worker, active: boolean) => run(
     () => apiPatch(`/personnel-payments/workers/${w.id}`, { is_active: active }),
-    active ? `${w.name} yeniden aktif.` : `${w.name} pasife alındı; geçmiş hakedişleri korunur.`,
+    active ? `${w.name} yeniden aktif.` : `${w.name} pasife alındı; geçmiş hakediş ve zimmetleri korunur.`,
   );
 
   const remove = (w: Worker) => run(
@@ -96,7 +96,7 @@ export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
                 <Users className="h-4 w-4 text-amber-600" />Hesabı olmayan personel
               </DialogTitle>
               <DialogDescription className="mt-1 text-xs text-slate-500">
-                Programa giriş hesabı olmayan çalışanlar (ör. yardımcılar); yalnız hakediş için tutulur. Pasife alınan kişi yeni işlerde listelenmez, geçmiş hakedişleri korunur. Hiç ücreti girilmemiş kayıt silinebilir.
+                Programa giriş hesabı olmayan çalışanlar (ör. yardımcılar). Bu liste Personel Hakediş ve Zimmet bölümlerinde ortaktır. Pasife alınan kişi yeni kayıtlarda listelenmez, geçmiş hakediş ve zimmetleri korunur. Hiç ücreti ve zimmeti olmayan kayıt silinebilir.
               </DialogDescription>
             </div>
             {!draft && (
@@ -172,7 +172,7 @@ export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
                       </button>
                       {w.deletable && (
                         <button type="button" onClick={() => { setConfirmDelete(w.id); setMessage(null); }} aria-label={`${w.name} sil`}
-                          title="Hiç ücreti girilmediği için silinebilir"
+                          title="Hiç ücreti ve zimmeti olmadığı için silinebilir"
                           className="ml-1 rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                       )}
                       </>)}
