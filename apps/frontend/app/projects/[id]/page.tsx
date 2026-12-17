@@ -39,6 +39,7 @@ type Project = {
   due_date?: string;
   created_at?: string;
   updated_at?: string;
+  subgroup_id?: string | null;
   customer_id?: string;
   region_id?: string;
   branch_id?: string;
@@ -77,6 +78,7 @@ type DescExtra = {
   format?: string;
   bolge?: string;
   sehir?: string;
+  ilce?: string;
   tel1?: string;
   tel2?: string;
   tel3?: string;
@@ -379,6 +381,7 @@ export default function MagazaDetailPage() {
   const archiveHref = isManager ? "/manager/genel-arsiv" : isUser ? "/user/genel-arsiv" : "/genel-arsiv";
 
   const [project, setProject] = useState<Project | null>(null);
+  const [chainLabel, setChainLabel] = useState("");
   const [docs,    setDocs]    = useState<Document[]>([]);
   const [projectDocGroups, setProjectDocGroups] = useState<StoreProjectDocGroup[]>([]);
   // İş emirlerine yüklenen servis formları (iş emrinde saklanır; burada yalnız listelenir).
@@ -409,6 +412,17 @@ export default function MagazaDetailPage() {
       apiGet<WorkOrderServiceForm[]>(`/work-orders/store-service-forms/${id}`).catch(() => [] as WorkOrderServiceForm[]),
     ]).then(([p, d, pd, wf]) => {
       setProject(p);
+      if (p?.customer_id) {
+        // Zincir ve alt grup adı mağaza kartında "Zincir" olarak gösterilir.
+        Promise.all([
+          apiGet<{ id: string; name: string }[]>("/projects/customers").catch(() => []),
+          p.subgroup_id ? apiGet<{ id: string; name: string }[]>("/projects/subgroups", { customer_id: p.customer_id }).catch(() => []) : Promise.resolve([]),
+        ]).then(([custs, subs]) => {
+          const chain = custs.find((c) => c.id === p.customer_id)?.name;
+          const sub = subs.find((x) => x.id === p.subgroup_id)?.name;
+          setChainLabel([chain, sub].filter(Boolean).join(" · "));
+        });
+      }
       setDocs(Array.isArray(d) ? d : []);
       setProjectDocGroups(Array.isArray(pd) ? pd : []);
       setWorkOrderForms(Array.isArray(wf) ? wf : []);
@@ -558,8 +572,10 @@ export default function MagazaDetailPage() {
                 <InfoCard label="Mağaza Adı" value={project.name} />
                 <InfoCard label="Mağaza Kodu" value={project.project_no ?? "—"} mono />
                 <InfoCard label="Durum" value={statusInfo.label} />
+                {chainLabel && <InfoCard label="Zincir · Alt Grup" value={chainLabel} />}
                 {extra.bolge && <InfoCard label="Bölge" value={extra.bolge} />}
-                {extra.sehir && <InfoCard label="Şehir" value={extra.sehir} />}
+                {extra.sehir && <InfoCard label="İl" value={extra.sehir} />}
+                {extra.ilce && <InfoCard label="İlçe" value={extra.ilce} />}
                 {extra.tel1  && <InfoCard label="Telefon" value={formatPhone(extra.tel1)} mono />}
                 {project.start_date && (
                   <InfoCard label="Başlangıç Tarihi" value={new Date(project.start_date).toLocaleDateString("tr-TR")} />

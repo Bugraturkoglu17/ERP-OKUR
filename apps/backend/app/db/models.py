@@ -275,6 +275,21 @@ class Region(SQLModel, table=True):
     projects:  List["Project"]    = Relationship(back_populates="region")
 
 
+class StoreSubgroup(SQLModel, table=True):
+    """Mağaza zincirinin alt grubu / markası (ör. TAB GIDA → Burger King, Arby's).
+    Yalnız yönetici düzenler; kullanılan alt grup silinmez, pasif yapılır."""
+
+    __tablename__ = "store_subgroups"
+    __table_args__ = (UniqueConstraint("customer_id", "name", name="uq_store_subgroup_customer_name"),)
+
+    id:          UUID          = Field(default_factory=uuid4, primary_key=True)
+    tenant_id:   Optional[UUID] = Field(foreign_key="tenants.id", default=None, index=True)
+    customer_id: UUID          = Field(foreign_key="customers.id", index=True)
+    name:        str           = Field(max_length=200)
+    is_active:   bool          = Field(default=True, nullable=False)
+    created_at:  datetime      = Field(default_factory=utc_now, nullable=False)
+
+
 class Branch(SQLModel, table=True):
     """Şube / lokasyon — proje açılacak en düşük hiyerarşi birimi.
     Örnek: X Süpermarket, Ankara Cankaya Şubesi"""
@@ -317,6 +332,8 @@ class Project(SQLModel, table=True):
     customer_id: UUID       = Field(foreign_key="customers.id", index=True)
     region_id:   UUID       = Field(foreign_key="regions.id", index=True)
     branch_id:   UUID       = Field(foreign_key="branches.id", index=True)
+    # Zincirin alt grubu (ör. Burger King); zincirle aynı müşteriye ait olmalı.
+    subgroup_id: Optional[UUID] = Field(foreign_key="store_subgroups.id", default=None, index=True)
     # ── Temel bilgiler ─────────────────────────────────────
     name:        str        = Field(max_length=255, index=True)
     project_no:  Optional[str] = Field(default=None, max_length=80, index=True)

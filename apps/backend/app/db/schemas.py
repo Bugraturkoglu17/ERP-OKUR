@@ -344,6 +344,7 @@ class ProjectCreate(BaseModel):
     customer_id:    UUID | None        = None
     region_id:      UUID | None        = None
     branch_id:      UUID | None        = None
+    subgroup_id:    UUID | None        = None
     name:           str
     project_no:     str | None         = None
     description:    str | None         = None
@@ -363,6 +364,7 @@ class ProjectRead(ProjectCreate):
 
 
 class ProjectUpdate(BaseModel):
+    subgroup_id:    UUID | None         = None
     name:           str | None          = None
     project_no:     str | None          = None
     description:    str | None          = None

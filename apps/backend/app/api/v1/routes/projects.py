@@ -13,6 +13,7 @@ import ast
 import json
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import UUID as UUID_T
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status, UploadFile, File
 from sqlalchemy import func, or_, select
@@ -32,8 +33,10 @@ from app.db.models import (
     ProjectAssignment,
     ProjectStatus,
     Region,
+    StoreSubgroup,
     User,
 )
+from pydantic import BaseModel, Field as SchemaField
 from app.db.schemas import (
     BranchCreate,
     BranchRead,
@@ -103,6 +106,7 @@ def _to_project_read(project: Project) -> ProjectRead:
         customer_id=project.customer_id,
         region_id=project.region_id,
         branch_id=project.branch_id,
+        subgroup_id=getattr(project, "subgroup_id", None),
         name=project.name,
         project_no=project.project_no,
         description=project.description,
@@ -248,6 +252,194 @@ async def delete_region(
     await crud_region.delete(db, region)
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# Zincir · Alt grup · Bölge yönetimi (yalnız yönetici) — Mağaza Kartı penceresi
+# Mağazası olan kayıt silinmez. (Pasif yapma bu pencerede yok.)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class SubgroupRead(BaseModel):
+    id: UUID_T
+    customer_id: UUID_T
+    name: str
+    is_active: bool
+
+
+class NameIn(BaseModel):
+    name: str = SchemaField(min_length=1, max_length=100)
+
+
+class ChainItemPatch(BaseModel):
+    name: str = SchemaField(min_length=1, max_length=100)
+
+
+def _require_manager(user: User) -> None:
+    if not _has_manager_role(user):
+        raise HTTPException(status_code=403, detail="Bu işlemi yalnız yönetici yapabilir.")
+
+
+def _clean_name(name: str) -> str:
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="Ad boş olamaz.")
+    return cleaned
+
+
+async def _chain_region(db: AsyncSession, user: User, region: Region, customer_id) -> Region:
+    """Bölgeler tüm zincirlerde aynıdır. Seçilen bölge başka zincirin kaydıysa, aynı adlı bölge
+    bu zincirde bulunur; yoksa açılır. Böylece mağaza → şube → bölge → zincir zinciri tutarlı kalır."""
+    customer = await db.get(Customer, customer_id)
+    if not customer or _tenant_mismatch(user, customer.tenant_id) or customer.tenant_id != region.tenant_id:
+        raise HTTPException(status_code=400, detail="Bölge / müşteri uyumsuzluğu.")
+    own = (await db.execute(
+        select(Region).where(Region.customer_id == customer.id, func.upper(Region.name) == region.name.upper()).limit(1)
+    )).scalar_one_or_none()
+    if own:
+        return own
+    own = Region(tenant_id=customer.tenant_id, customer_id=customer.id, name=region.name, code=region.code, city=region.city)
+    db.add(own)
+    await db.flush()
+    return own
+
+
+async def _check_subgroup(db: AsyncSession, subgroup_id, customer_id, allow_inactive_id=None) -> None:
+    sub = await db.get(StoreSubgroup, subgroup_id)
+    if not sub or str(sub.customer_id) != str(customer_id):
+        raise HTTPException(status_code=400, detail="Alt grup seçilen mağaza zincirine ait değil.")
+    if not sub.is_active and str(sub.id) != str(allow_inactive_id):
+        raise HTTPException(status_code=400, detail="Seçilen alt grup pasif.")
+
+
+async def _own_customer(db: AsyncSession, user: User, customer_id) -> Customer:
+    customer = await db.get(Customer, customer_id)
+    if not customer or _tenant_mismatch(user, customer.tenant_id):
+        raise HTTPException(status_code=404, detail="Mağaza zinciri bulunamadı.")
+    return customer
+
+
+async def _duplicate(db: AsyncSession, model, name: str, *filters, exclude_id=None) -> bool:
+    query = select(model.id).where(func.lower(model.name) == name.lower(), *filters)
+    if exclude_id is not None:
+        query = query.where(model.id != exclude_id)
+    return (await db.execute(query.limit(1))).first() is not None
+
+
+@router.get("/subgroups", response_model=list[SubgroupRead], tags=["hierarchy"])
+async def list_subgroups(
+    customer_id: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Alt grupları (pasifler dahil) getirir; form aktif olanları, liste etiketi hepsini kullanır."""
+    query = select(StoreSubgroup).order_by(StoreSubgroup.name)
+    if not is_platform_admin(user):
+        _require_tenant_user(user)
+        query = query.where(StoreSubgroup.tenant_id == user.tenant_id)
+    if customer_id:
+        query = query.where(StoreSubgroup.customer_id == customer_id)
+    return list((await db.execute(query)).scalars())
+
+
+@router.get("/chains/overview", tags=["hierarchy"])
+async def chains_overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """Zincirler ve alt grupları — her birinin mağaza sayısıyla. Bölgeler ortaktır, burada yer almaz."""
+    _require_manager(user)
+    tenant_filter = [] if is_platform_admin(user) else [Customer.tenant_id == user.tenant_id]
+    customers = (await db.execute(select(Customer).where(*tenant_filter).order_by(Customer.name))).scalars().all()
+    ids = [c.id for c in customers]
+    if not ids:
+        return []
+    subgroups = (await db.execute(select(StoreSubgroup).where(StoreSubgroup.customer_id.in_(ids)).order_by(StoreSubgroup.name))).scalars().all()
+    chain_counts = dict((await db.execute(select(Project.customer_id, func.count()).where(Project.customer_id.in_(ids)).group_by(Project.customer_id))).all())
+    sub_counts = dict((await db.execute(select(Project.subgroup_id, func.count()).where(Project.customer_id.in_(ids), Project.subgroup_id.is_not(None)).group_by(Project.subgroup_id))).all())
+    return [{
+        "id": c.id, "name": c.name, "is_active": c.is_active, "store_count": chain_counts.get(c.id, 0),
+        "subgroups": [{"id": s.id, "name": s.name, "is_active": s.is_active, "store_count": sub_counts.get(s.id, 0)}
+                      for s in subgroups if s.customer_id == c.id],
+    } for c in customers]
+
+
+@router.post("/chains", status_code=status.HTTP_201_CREATED, tags=["hierarchy"])
+async def create_chain(body: NameIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    _require_manager(user)
+    _require_tenant_user(user)
+    name = _clean_name(body.name)
+    if await _duplicate(db, Customer, name, Customer.tenant_id == user.tenant_id):
+        raise HTTPException(status_code=409, detail="Bu adla bir mağaza zinciri zaten var.")
+    customer = Customer(tenant_id=user.tenant_id, name=name)
+    db.add(customer)
+    await db.commit()
+    return {"id": customer.id, "name": customer.name}
+
+
+@router.patch("/chains/{customer_id}", tags=["hierarchy"])
+async def update_chain(customer_id: UUID_T, body: ChainItemPatch, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    _require_manager(user)
+    customer = await _own_customer(db, user, customer_id)
+    if body.name is not None:
+        name = _clean_name(body.name)
+        if await _duplicate(db, Customer, name, Customer.tenant_id == customer.tenant_id, exclude_id=customer.id):
+            raise HTTPException(status_code=409, detail="Bu adla bir mağaza zinciri zaten var.")
+        customer.name = name
+    await db.commit()
+    return {"id": customer.id, "name": customer.name, "is_active": customer.is_active}
+
+
+@router.delete("/chains/{customer_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None, response_class=Response, tags=["hierarchy"])
+async def delete_chain(customer_id: UUID_T, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+    _require_manager(user)
+    customer = await _own_customer(db, user, customer_id)
+    for model in (Project, StoreSubgroup):
+        if (await db.execute(select(model.id).where(model.customer_id == customer.id).limit(1))).first():
+            raise HTTPException(status_code=409, detail="Zincirin mağazası veya alt grubu var; silinemez.")
+    # Zincirin kendi bölge kayıtları (ortak bölgelerin kopyaları) yalnızca boşsa silinir.
+    for region in (await db.execute(select(Region).where(Region.customer_id == customer.id))).scalars().all():
+        if (await db.execute(select(Branch.id).where(Branch.region_id == region.id).limit(1))).first():
+            raise HTTPException(status_code=409, detail="Zincirin bölgesine bağlı şube var; silinemez.")
+        await db.delete(region)
+    await db.delete(customer)
+    await db.commit()
+
+
+@router.post("/chains/{customer_id}/subgroups", status_code=status.HTTP_201_CREATED, response_model=SubgroupRead, tags=["hierarchy"])
+async def create_subgroup(customer_id: UUID_T, body: NameIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _require_manager(user)
+    customer = await _own_customer(db, user, customer_id)
+    name = _clean_name(body.name)
+    if await _duplicate(db, StoreSubgroup, name, StoreSubgroup.customer_id == customer.id):
+        raise HTTPException(status_code=409, detail="Bu zincirde bu adla bir alt grup zaten var.")
+    sub = StoreSubgroup(tenant_id=customer.tenant_id, customer_id=customer.id, name=name)
+    db.add(sub)
+    await db.commit()
+    return sub
+
+
+@router.patch("/subgroups/{subgroup_id}", response_model=SubgroupRead, tags=["hierarchy"])
+async def update_subgroup(subgroup_id: UUID_T, body: ChainItemPatch, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _require_manager(user)
+    sub = await db.get(StoreSubgroup, subgroup_id)
+    if not sub or _tenant_mismatch(user, sub.tenant_id):
+        raise HTTPException(status_code=404, detail="Alt grup bulunamadı.")
+    if body.name is not None:
+        name = _clean_name(body.name)
+        if await _duplicate(db, StoreSubgroup, name, StoreSubgroup.customer_id == sub.customer_id, exclude_id=sub.id):
+            raise HTTPException(status_code=409, detail="Bu zincirde bu adla bir alt grup zaten var.")
+        sub.name = name
+    await db.commit()
+    return sub
+
+
+@router.delete("/subgroups/{subgroup_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None, response_class=Response, tags=["hierarchy"])
+async def delete_subgroup(subgroup_id: UUID_T, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+    _require_manager(user)
+    sub = await db.get(StoreSubgroup, subgroup_id)
+    if not sub or _tenant_mismatch(user, sub.tenant_id):
+        raise HTTPException(status_code=404, detail="Alt grup bulunamadı.")
+    if (await db.execute(select(Project.id).where(Project.subgroup_id == sub.id).limit(1))).first():
+        raise HTTPException(status_code=409, detail="Bu alt gruba bağlı mağaza var; silinemez.")
+    await db.delete(sub)
+    await db.commit()
+
+
 @router.get("/branches/{region_id}", response_model=list[BranchRead], tags=["hierarchy"])
 async def list_branches_by_region(
     region_id: str,
@@ -327,6 +519,7 @@ async def list_projects(
     branch_id:    str | None           = None,
     customer_id:  str | None           = None,
     region_id:    str | None           = None,
+    subgroup_id:  str | None           = None,
     include_cancelled: bool            = True,
     user:         User                 = Depends(get_current_user),
     db:           AsyncSession         = Depends(get_db),
@@ -355,7 +548,11 @@ async def list_projects(
     if customer_id:
         query = query.where(Project.customer_id == customer_id)
     if region_id:
-        query = query.where(Project.region_id == region_id)
+        # Bölgeler tüm zincirlerde ortak adlarla kullanılır; liste aynı adlı bölgelerin id'lerini virgülle gönderir.
+        region_ids = [r.strip() for r in region_id.split(",") if r.strip()]
+        query = query.where(Project.region_id.in_(region_ids))
+    if subgroup_id:
+        query = query.where(Project.subgroup_id == subgroup_id)
 
     if q and q.strip():
         term = f"%{q.strip()}%"
@@ -395,7 +592,7 @@ async def create_project(
         if _tenant_mismatch(user, region.tenant_id):
             raise HTTPException(status_code=403, detail="Bu bölge üzerinde yetkiniz yok.")
         if project_in.customer_id is not None and region.customer_id != project_in.customer_id:
-            raise HTTPException(status_code=400, detail="Bölge / müşteri uyumsuzluğu.")
+            region = await _chain_region(db, user, region, project_in.customer_id)
 
         address = None
         try:
@@ -456,6 +653,9 @@ async def create_project(
         resolved_customer_id = project_in.customer_id
         resolved_tenant_id   = branch.tenant_id
 
+    if project_in.subgroup_id is not None:
+        await _check_subgroup(db, project_in.subgroup_id, resolved_customer_id)
+
     created = await crud_project.create(
         db,
         project_in,
@@ -502,6 +702,8 @@ async def update_project(
     if _tenant_mismatch(user, project.tenant_id):
         raise HTTPException(status_code=403, detail="Bu proje üzerinde yetkiniz yok.")
     update_payload = project_in.model_dump(exclude_unset=True)
+    if update_payload.get("subgroup_id") is not None:
+        await _check_subgroup(db, update_payload["subgroup_id"], project.customer_id, allow_inactive_id=project.subgroup_id)
     if "scope_codes" in update_payload and update_payload["scope_codes"] is not None:
         update_payload["scope_codes"] = json.dumps(update_payload["scope_codes"])
 

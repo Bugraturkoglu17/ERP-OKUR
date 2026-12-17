@@ -18,6 +18,7 @@ export type Store = {
   region_id?: string;
   branch_id?: string;
   customer_id?: string;
+  subgroup_id?: string | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -39,13 +40,18 @@ export async function getStoresPage(params: {
   pageSize: number;
   q?: string;
   regionId?: string;
+  subgroupId?: string;
   includeCancelled?: boolean;
+  /** Yalnızca pasif (iptal) mağazalar. */
+  onlyCancelled?: boolean;
 }): Promise<StorePageResult> {
   const skip = (params.page - 1) * params.pageSize;
   const query: Record<string, string> = { limit: String(params.pageSize), skip: String(skip) };
   if (params.q?.trim()) query.q = params.q.trim();
   if (params.regionId && params.regionId !== "all") query.region_id = params.regionId;
-  if (params.includeCancelled === false) query.include_cancelled = "false";
+  if (params.subgroupId && params.subgroupId !== "all") query.subgroup_id = params.subgroupId;
+  if (params.onlyCancelled) query.status = "cancelled";
+  else if (params.includeCancelled === false) query.include_cancelled = "false";
   const res = await api.get<Store[]>("/projects", { params: query });
   const items = Array.isArray(res.data) ? res.data : [];
   const totalHeader = res.headers?.["x-total-count"];
@@ -126,6 +132,8 @@ export type StoreCreateInput = {
   region_id: string;
   /** Verilmezse API mağazaya özel yeni bir şube açar. */
   branch_id?: string;
+  /** Zincirin alt grubu (ör. Burger King). */
+  subgroup_id?: string | null;
   scope_codes?: string[];
   contract_value?: number | null;
   start_date?: string;
