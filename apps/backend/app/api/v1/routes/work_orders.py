@@ -228,6 +228,9 @@ class WorkOrderRead(BaseModel):
     # Bağ kaldırılabilir mi: Proje tipi değil ve malzemesi proje deposundan düşülmemiş.
     project_link_removable: bool = False
     public_token:          Optional[str] = None
+    # Muhasebe faturalandı işareti (yönetici yalnız görür).
+    invoiced_at:           Optional[datetime] = None
+    invoiced_by_name:      Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -588,6 +591,8 @@ def _enrich(
         installation_project_name=installation_project_name,
         project_linked_at=wo.project_linked_at,
         public_token=link.token if link else None,
+        invoiced_at=wo.invoiced_at,
+        invoiced_by_name=wo.invoiced_by_name,
     )
 
 
@@ -783,6 +788,7 @@ async def list_work_orders(
     priority:   Optional[str]  = Query(None, description="normal | important | critical"),
     assignee:   Optional[UUID] = Query(None),
     assigned_only: bool        = Query(False),
+    invoiced:   Optional[bool] = Query(None, description="Fatura durumu: true faturalandı, false faturalanmadı"),
     sort:       str            = Query("created", description="created | updated | priority_due"),
     db:   AsyncSession = Depends(get_db),
     user: User         = Depends(get_current_user),
@@ -802,6 +808,8 @@ async def list_work_orders(
         filters.append(WorkOrder.assigned_to_user_id == assignee)
     if assigned_only:
         filters.append(WorkOrder.assigned_to_user_id.is_not(None))
+    if invoiced is not None:
+        filters.append(WorkOrder.invoiced_at.is_not(None) if invoiced else WorkOrder.invoiced_at.is_(None))
     needle = (q or "").strip().replace("İ", "i").replace("I", "ı").lower()
     if needle:
         pattern = f"%{needle}%"

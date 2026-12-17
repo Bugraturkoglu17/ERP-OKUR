@@ -31,6 +31,7 @@ const ROLE_LABEL: Record<string, string> = {
   saha_muhendisi: "Kullanıcı",
   manager: "Yönetici",
   admin: "Yönetici",
+  muhasebe: "Muhasebe",
   platform_admin: "Geliştirici Admin",
 };
 

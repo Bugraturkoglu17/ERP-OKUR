@@ -133,7 +133,7 @@ export function PersonnelPaymentCard({ workOrderId, status }: { workOrderId: str
         <div className="flex items-center gap-2">
           <Wallet className="h-4 w-4 text-violet-700" />
           <h2 className="text-sm font-bold text-foreground">Personel Ücreti</h2>
-          <span className="text-xs text-muted-foreground">Yalnız yönetici görür</span>
+          <span className="text-xs text-muted-foreground">Yönetici ve muhasebe görür</span>
         </div>
         <div className="flex items-center gap-2">
           {view.entries.length > 0 && !dirty

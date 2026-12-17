@@ -24,6 +24,7 @@ const QUICK_ACCOUNTS: {
   { role: "ADMIN", target: "admin", label: "Admin", home: "/admin/dashboard" },
   { role: "MANAGER", target: "manager", label: "Yönetici", home: "/manager/dashboard" },
   { role: "USER", target: "user", label: "Kullanıcı", home: "/user/dashboard" },
+  { role: "ACCOUNTING", target: "accounting", label: "Muhasebe", home: "/muhasebe/is-emirleri" },
 ];
 
 export function QuickSwitch({ onNavigate }: { onNavigate?: () => void }) {
@@ -43,7 +44,7 @@ export function QuickSwitch({ onNavigate }: { onNavigate?: () => void }) {
 
   // Profil sayfası yan menüde ayrı bir satır değildir; en alttaki "Aktif hesap" alanına tıklanarak açılır.
   const panel = pathname.split("/")[1];
-  const profileHref = `/${["admin", "manager", "user"].includes(panel) ? panel : "user"}/profile`;
+  const profileHref = `/${["admin", "manager", "user", "muhasebe"].includes(panel) ? panel : "user"}/profile`;
   const onProfile = pathname.startsWith(profileHref);
   const accountLink = (
     <Link href={profileHref} draggable={false} onClick={onNavigate} title="Profilim" aria-label={`Profilim (${ROLE_LABEL[user.role]})`}
@@ -75,11 +76,12 @@ export function QuickSwitch({ onNavigate }: { onNavigate?: () => void }) {
       { label: "Admin Görünümü", href: "/admin/dashboard" },
       { label: "Yönetici Görünümü", href: "/manager/dashboard" },
       { label: "Kullanıcı Görünümü", href: "/user/dashboard" },
+      { label: "Muhasebe Görünümü", href: "/muhasebe/is-emirleri" },
     ];
     return (
       <div className="border-t border-white/[0.06] px-3 py-3">
         <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-white/30">Panel Görünümü</p>
-        <div className="space-y-0.5">{views.map((view) => <Link key={view.href} href={view.href} draggable={false} onClick={onNavigate} className={`flex items-center gap-2.5 rounded-lg px-2 py-2 text-xs transition-colors ${pathname.startsWith(view.href.split("/dashboard")[0]) ? "bg-white/[0.08] text-white" : "text-slate-400 hover:bg-white/[0.06] hover:text-white"}`}><LayoutDashboard className="h-3.5 w-3.5" />{view.label}</Link>)}</div>
+        <div className="space-y-0.5">{views.map((view) => <Link key={view.href} href={view.href} draggable={false} onClick={onNavigate} className={`flex items-center gap-2.5 rounded-lg px-2 py-2 text-xs transition-colors ${pathname.split("/")[1] === view.href.split("/")[1] ? "bg-white/[0.08] text-white" : "text-slate-400 hover:bg-white/[0.06] hover:text-white"}`}><LayoutDashboard className="h-3.5 w-3.5" />{view.label}</Link>)}</div>
         {DEMO_MODE && <>
           <p className="mb-2 mt-3 text-[10px] font-semibold uppercase tracking-wider text-white/30">Hesap Değiştir</p>
           <div className="space-y-0.5">{QUICK_ACCOUNTS.filter((acc) => acc.role !== "ADMIN").map((acc) => (

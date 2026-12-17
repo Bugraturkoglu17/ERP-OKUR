@@ -1,11 +1,12 @@
 import { getTokenPayloadFromStorage, isPlatformAdmin } from "@/lib/auth";
 
-export type PanelType = "platform" | "admin" | "manager" | "user";
+export type PanelType = "platform" | "admin" | "manager" | "accounting" | "user";
 
 const PANEL_HOME: Record<PanelType, string> = {
   platform: "/platform",
   admin: "/admin/dashboard",
   manager: "/manager/dashboard",
+  accounting: "/muhasebe/is-emirleri",
   user: "/user/dashboard",
 };
 
@@ -16,6 +17,7 @@ export function getPrimaryPanel(): PanelType | null {
   const roles: string[] = payload.roles ?? [];
   if (roles.includes("admin")) return "admin";
   if (roles.includes("manager")) return "manager";
+  if (roles.includes("muhasebe")) return "accounting";
   if (roles.length > 0) return "user";
   return null;
 }

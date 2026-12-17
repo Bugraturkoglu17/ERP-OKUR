@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   LockKeyhole,
+  ReceiptText,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
@@ -38,6 +39,7 @@ const QUICK_LOGIN: Array<{
   { target: "admin", icon: ShieldCheck, tone: "border-slate-800 bg-slate-950 text-white" },
   { target: "manager", icon: BriefcaseBusiness, tone: "border-red-100 bg-red-50 text-red-600" },
   { target: "user", icon: UserRound, tone: "border-amber-100 bg-amber-50 text-amber-700" },
+  { target: "accounting", icon: ReceiptText, tone: "border-emerald-100 bg-emerald-50 text-emerald-700" },
 ];
 
 function redirectByRole() {
@@ -47,6 +49,7 @@ function redirectByRole() {
   if (roles.includes("platform_admin")) { window.location.href = "/admin/dashboard"; return; }
   if (roles.includes("manager")) { window.location.href = "/manager/dashboard"; return; }
   if (roles.includes("admin")) { window.location.href = "/manager/dashboard"; return; }
+  if (roles.includes("muhasebe")) { window.location.href = "/muhasebe/is-emirleri"; return; }
   window.location.href = "/user/dashboard";
 }
 
@@ -162,7 +165,7 @@ export default function LoginPage() {
               <p className="text-[11px] leading-4 text-muted-foreground">Yetki seviyesini seçerek doğrudan giriş yapın.</p>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {QUICK_LOGIN.map(({ target, icon: Icon, tone }) => {
                 const account = DEMO_ACCOUNTS[target];
                 const isLoading = quickLoading === target;

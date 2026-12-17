@@ -53,6 +53,7 @@ function roleLabel(role?: string | null) {
   const value = role ?? "";
   if (value.includes("platform")) return "Geliştirici admin";
   if (value === "admin" || value.includes("manager")) return "Yönetici";
+  if (value === "muhasebe") return "Muhasebe";
   return "Saha kullanıcısı";
 }
 

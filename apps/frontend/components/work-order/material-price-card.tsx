@@ -14,6 +14,7 @@ type Line = {
   profit: string;
 };
 type Change = { material_name: string; field: Field; old_price: string | null; new_price: string | null; reverted: boolean; changed_by_name: string | null; changed_at: string };
+export type MaterialPriceView = View;
 type View = {
   lines: Line[];
   totals: { purchase: string; sale: string; profit: string; margin_pct: number | null };
@@ -35,18 +36,24 @@ const parsePrice = (v: string) => {
   return Number(text);
 };
 
-/** Yönetici panelinde iş emri malzemelerinin alış/satış fiyatları, toplamlar ve kâr; işe özel fiyat girilir. */
-export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel }: { workOrderId: string; refreshKey: string; depotLabel?: string }) {
-  const [view, setView] = useState<View | null>(null);
+/**
+ * Yönetici panelinde iş emri malzemelerinin alış/satış fiyatları, toplamlar ve kâr; işe özel fiyat girilir.
+ * Muhasebe panelinde `data` ile hazır veri verilir ve kart salt okunurdur (`readOnly`).
+ */
+export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, readOnly = false }: {
+  workOrderId: string; refreshKey: string; depotLabel?: string; data?: View; readOnly?: boolean;
+}) {
+  const [view, setView] = useState<View | null>(data ?? null);
   const [editing, setEditing] = useState<{ lineId: string; field: Field; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   const load = useCallback(() => {
+    if (data) { setView(data); return; }
     apiGet<View>(`/work-orders/${workOrderId}/material-prices`).then(setView)
       .catch(() => setMessage({ ok: false, text: "Malzeme fiyatları yüklenemedi." }));
-  }, [workOrderId]);
+  }, [workOrderId, data]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
   if (!view) {
@@ -72,6 +79,19 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel }: { wor
     const price = line[`${field}_price`];
     const catalog = line[`${field}_catalog`];
     const manual = line[`${field}_manual`];
+    if (readOnly) {
+      return (
+        <div className="text-right">
+          <span className="tabular-nums text-foreground">{price === null ? <span className="text-amber-700">girilmemiş</span> : unitPrice(price)}</span>
+          {manual && (
+            <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-violet-700">
+              <span className="rounded bg-violet-100 px-1 font-semibold">Özel fiyat</span>
+              <span className="text-muted-foreground">Katalog: {unitPrice(catalog)}</span>
+            </p>
+          )}
+        </div>
+      );
+    }
     if (editing && editing.lineId === line.id && editing.field === field) {
       const parsed = parsePrice(editing.value);
       return (
@@ -116,7 +136,7 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel }: { wor
         <div className="flex items-center gap-2">
           <ReceiptText className="h-4 w-4 text-violet-700" />
           <h3 className="text-sm font-bold text-foreground">Malzeme Fiyatları</h3>
-          <span className="text-xs text-muted-foreground">Yalnız yönetici görür</span>
+          <span className="text-xs text-muted-foreground">Yönetici ve muhasebe görür</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-muted-foreground">
@@ -177,7 +197,7 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel }: { wor
       {(missing.purchase > 0 || missing.sale > 0) && (
         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-2 text-xs text-amber-900">
           {[missing.purchase > 0 && `${missing.purchase} malzemenin alış fiyatı`, missing.sale > 0 && `${missing.sale} malzemenin satış fiyatı`].filter(Boolean).join(", ")} girilmemiş; toplamda 0 sayıldı.
-          Malzeme kartından ya da buradan bu işe özel girebilirsiniz.
+          {!readOnly && "Malzeme kartından ya da buradan bu işe özel girebilirsiniz."}
         </p>
       )}
       {message && <p className={`mt-2 text-xs ${message.ok ? "text-emerald-700" : "text-red-600"}`}>{message.text}</p>}

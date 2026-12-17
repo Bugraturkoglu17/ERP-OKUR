@@ -65,7 +65,7 @@ export default function NewProjectPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    apiGet<UserRow[]>("/auth/users").then((rows) => setUsers((rows ?? []).filter((u) => u.is_active))).catch(() => undefined);
+    apiGet<UserRow[]>("/auth/users").then((rows) => setUsers((rows ?? []).filter((u) => u.is_active && u.default_role !== "muhasebe"))).catch(() => undefined);
   }, []);
 
   async function submit() {

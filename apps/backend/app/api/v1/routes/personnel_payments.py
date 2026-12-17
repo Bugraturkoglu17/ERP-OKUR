@@ -8,7 +8,8 @@ Kurallar (kullanıcı kararı, 16.12.2026):
     anda ücrete sabitlenir (work_completed_at). Ücret iş emrinden bağımsızdır: iş emri
     silinse, yeniden açılsa ya da taşerona verilse de ücret kaybolmaz ve hakedişte
     uyarı etiketiyle görünmeye devam eder (17.12.2026 kararı).
-  - Yalnız yönetici/admin görür ve girer; saha kullanıcısı göremez.
+  - Yalnız yönetici/admin görür ve girer; saha kullanıcısı göremez. Muhasebe aylık hakedişi
+    yalnız görür (17.12.2026 kararı).
   - Kişi ya programdaki kullanıcıdır ya da giriş hesabı olmayan personeldir
     (personnel_workers); ikisi "user:<id>" / "worker:<id>" anahtarıyla ayrılır.
 """
@@ -28,13 +29,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.routes.retail_stock import _require_manager, _tenant_id
 from app.api.v1.routes.work_orders import WORK_TYPE_LABELS
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, is_platform_admin
+from app.core.dependencies import get_current_user, is_accounting, is_platform_admin
 from app.core.text import normalize_phone, upper_tr
 from app.db.models import (
     AssetAssignment, AssetDocument, AssetHolderProfile, PersonnelPayment, PersonnelPaymentChange, PersonnelWorker, Project, User, WorkOrder, utc_now,
 )
 
 router = APIRouter()
+
+
+def _require_viewer(user: User) -> None:
+    """Aylık hakedişi yönetici ve muhasebe görür; ücreti yalnız yönetici girer."""
+    if not is_accounting(user):
+        _require_manager(user)
 
 COMPLETED = ("completed", "approved")
 TR_OFFSET = timedelta(hours=3)  # Türkiye UTC+3, yaz saati yok; tarihler UTC saklanır.
@@ -232,7 +239,7 @@ async def list_staff(db: AsyncSession = Depends(get_db), user: User = Depends(ge
         .order_by(PersonnelWorker.full_name)
     )).scalars().all()
     return [{"key": _key("user", u.id), "kind": "user", "id": u.id, "name": _name(u)}
-            for u in users if not is_platform_admin(u)] + \
+            for u in users if not is_platform_admin(u) and not is_accounting(u)] + \
            [{"key": _key("worker", w.id), "kind": "worker", "id": w.id, "name": w.full_name} for w in workers]
 
 
@@ -435,7 +442,7 @@ async def monthly_summary(
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> dict:
     """Ayın personel toplamları ve ücreti girilmemiş tamamlanan işler."""
-    _require_manager(user)
+    _require_viewer(user)
     tenant_id = await _tenant_id(db, user)
     start, end = _month_bounds(month)
     fees = _fee_filters(tenant_id, start, end)
@@ -484,7 +491,7 @@ async def monthly_person(
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> dict:
     """Bir kişinin (kullanıcı veya hesapsız personel) o ayki iş bazında ücret listesi."""
-    _require_manager(user)
+    _require_viewer(user)
     tenant_id = await _tenant_id(db, user)
     start, end = _month_bounds(month)
     if kind == "worker":

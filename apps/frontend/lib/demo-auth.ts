@@ -11,7 +11,7 @@ export const DEMO_MODE =
   process.env.NEXT_PUBLIC_DEMO_LOGIN === "true" &&
   (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_LOCAL_ONLY_BUILD === "true");
 
-export type LoginTarget = "admin" | "manager" | "user";
+export type LoginTarget = "admin" | "manager" | "user" | "accounting";
 
 export const DEMO_ACCOUNTS: Record<
   LoginTarget,
@@ -34,6 +34,12 @@ export const DEMO_ACCOUNTS: Record<
     description: "Kendisine açık operasyon ekranlarını kullanır",
     email: process.env.NEXT_PUBLIC_DEMO_USER_EMAIL ?? "",
     password: process.env.NEXT_PUBLIC_DEMO_USER_PASSWORD ?? "",
+  },
+  accounting: {
+    label: "Muhasebe",
+    description: "Tamamlanan işlerin fatura durumunu girer",
+    email: process.env.NEXT_PUBLIC_DEMO_ACCOUNTING_EMAIL ?? "",
+    password: process.env.NEXT_PUBLIC_DEMO_ACCOUNTING_PASSWORD ?? "",
   },
 };
 

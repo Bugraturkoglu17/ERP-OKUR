@@ -30,7 +30,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/manager" ||
     pathname.startsWith("/manager/") ||
     pathname === "/user" ||
-    pathname.startsWith("/user/");
+    pathname.startsWith("/user/") ||
+    pathname === "/muhasebe" ||
+    pathname.startsWith("/muhasebe/");
   const hasToken = typeof window !== "undefined" && (!!localStorage.getItem("token") || !!localStorage.getItem("auth_store"));
 
   useEffect(() => {

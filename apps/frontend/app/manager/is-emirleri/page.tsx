@@ -7,6 +7,7 @@ import {
   Filter, Plus, Search, Store, UserRound,
 } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
+import { InvoiceBadge } from "@/components/accounting/invoice-status";
 import { cn, formatServerDateTime, isPastDue, localToday, parseServerDate } from "@/lib/utils";
 import {
   CATEGORY_LABEL, CREATABLE_CATEGORIES, PRIORITY_LABEL, STATUS_LABEL,
@@ -100,6 +101,7 @@ export default function ManagerWorkOrdersPage() {
   const [category, setCategory] = useState<WorkOrderCategory | "">("");
   const [priority, setPriority] = useState<WorkOrderPriority | "">("");
   const [assignee, setAssignee] = useState("");
+  const [invoiced, setInvoiced] = useState<"true" | "false" | "">("");
   const [statusFilter, setStatusFilter] = useState<"current" | "cancelled">("current");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -121,7 +123,9 @@ export default function ManagerWorkOrdersPage() {
   const pageQuery = useMemo(() => ({
     group: overdueOnly ? undefined : statusFilter === "cancelled" ? "cancelled" as const : activeTab,
     overdue: overdueOnly, q: debouncedQuery, category, priority, assignee, limit: PAGE_SIZE,
-  }), [overdueOnly, statusFilter, activeTab, debouncedQuery, category, priority, assignee]);
+    // Fatura süzgeci yalnız Tamamlananlar sekmesinde geçerlidir.
+    invoiced: !overdueOnly && statusFilter === "current" && activeTab === "completed" ? invoiced : "",
+  }), [overdueOnly, statusFilter, activeTab, debouncedQuery, category, priority, assignee, invoiced]);
 
   useEffect(() => {
     let active = true;
@@ -156,7 +160,8 @@ export default function ManagerWorkOrdersPage() {
     }
   }, []);
 
-  const activeFilterCount = (category ? 1 : 0) + (priority ? 1 : 0) + (assignee ? 1 : 0) + (statusFilter === "cancelled" ? 1 : 0);
+  const showInvoiceFilter = statusFilter === "current" && !overdueOnly && activeTab === "completed";
+  const activeFilterCount = (category ? 1 : 0) + (priority ? 1 : 0) + (assignee ? 1 : 0) + (statusFilter === "cancelled" ? 1 : 0) + (showInvoiceFilter && invoiced ? 1 : 0);
 
   // Sekme sayıları sunucudaki özetten gelir (süzgeçten bağımsız toplam).
   const counts = { planned: summary?.planned ?? 0, in_progress: summary?.in_progress ?? 0, completed: summary?.completed ?? 0 };
@@ -196,7 +201,7 @@ export default function ManagerWorkOrdersPage() {
               {activeFilterCount > 0 && <Badge className="ml-1 px-1.5 tabular-nums">{activeFilterCount}</Badge>}
             </Button>
           </div>
-          <div className={cn(filtersOpen ? "grid" : "hidden", "gap-2 sm:grid-cols-2 lg:grid lg:grid-cols-4")}>
+          <div className={cn(filtersOpen ? "grid" : "hidden", "gap-2 sm:grid-cols-2 lg:grid", showInvoiceFilter ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
             <FilterSelect label="İş tipi" value={category} onChange={(v) => setCategory(v as WorkOrderCategory | "")} placeholder="Tüm İş Tipleri"
               options={CREATABLE_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABEL[value] }))} />
             <FilterSelect label="Öncelik" value={priority} onChange={(v) => setPriority(v as WorkOrderPriority | "")} placeholder="Tüm Öncelikler"
@@ -212,6 +217,10 @@ export default function ManagerWorkOrdersPage() {
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {showInvoiceFilter && (
+              <FilterSelect label="Fatura durumu" value={invoiced} onChange={(v) => setInvoiced(v as "true" | "false" | "")} placeholder="Tüm Fatura Durumları"
+                options={[{ value: "false", label: "Faturalanmadı" }, { value: "true", label: "Faturalandı" }]} />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -248,6 +257,7 @@ export default function ManagerWorkOrdersPage() {
                       <h2 className="truncate text-sm font-semibold">{order.title}</h2>
                       <Badge variant={PRIORITY_BADGE[order.priority]}>{PRIORITY_LABEL[order.priority]}</Badge>
                       <Badge variant={STATUS_BADGE[order.status]}>{STATUS_LABEL[order.status]}</Badge>
+                      {order.status === "completed" && <InvoiceBadge invoicedAt={order.invoiced_at} invoicedBy={order.invoiced_by_name} compact />}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1.5"><Store className="size-3.5" />{order.store_name} <span className="font-mono opacity-70">{order.store_code}</span></span>

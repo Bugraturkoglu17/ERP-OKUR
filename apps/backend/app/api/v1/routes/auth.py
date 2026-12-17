@@ -37,6 +37,7 @@ CREATABLE_ROLE_MAP = {
     "user": "saha_muhendisi",
     "saha_muhendisi": "saha_muhendisi",
     "manager": "admin",
+    "muhasebe": "muhasebe",
 }
 
 
@@ -501,7 +502,7 @@ async def create_user(
 
     raw_role = (user_in.roles or ["saha_muhendisi"])[0].strip().lower()
     if raw_role not in CREATABLE_ROLE_MAP:
-        raise HTTPException(status_code=403, detail="Yalnızca Kullanıcı veya Yönetici rolü atanabilir. Admin yetkisi verilemez.")
+        raise HTTPException(status_code=403, detail="Yalnızca Kullanıcı, Muhasebe veya Yönetici rolü atanabilir. Admin yetkisi verilemez.")
     requested_role = CREATABLE_ROLE_MAP[raw_role]
     if _is_manager_tier_role(requested_role) and not is_platform_admin(admin):
         raise HTTPException(status_code=403, detail="Yönetici hesabı oluşturma yetkiniz yok. Bu işlem yalnızca geliştirici admin tarafından yapılabilir.")

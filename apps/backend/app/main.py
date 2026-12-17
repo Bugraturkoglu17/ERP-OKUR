@@ -50,6 +50,30 @@ app.add_middleware(
 )
 
 
+# ── İstek yolu (muhasebe erişim kontrolü için) ────────────────────────────────
+from app.core.dependencies import current_request
+
+
+class RequestPathMiddleware:
+    """İsteğin yöntemini ve yolunu bağlama yazar; kullanıcı yüklenirken muhasebe
+    hesabının bu API'ye girip giremeyeceği buna bakılarak kontrol edilir."""
+
+    def __init__(self, app_):
+        self.app = app_
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        token = current_request.set((scope.get("method", "GET").upper(), scope.get("path", "")))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            current_request.reset(token)
+
+
+app.add_middleware(RequestPathMiddleware)
+
+
 # ── Exception Handler ─────────────────────────────────────────────────────────
 @app.exception_handler(AppException)
 async def app_exception_handler(

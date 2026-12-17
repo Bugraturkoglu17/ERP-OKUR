@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
+from contextvars import ContextVar
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -22,6 +23,45 @@ from app.db.models import User, RolePermission
 
 def is_platform_admin(user: User) -> bool:
     return "platform_admin" in (user.default_role or "")
+
+
+ACCOUNTING_ROLE = "muhasebe"
+
+
+def is_accounting(user: User) -> bool:
+    return (user.default_role or "") == ACCOUNTING_ROLE
+
+
+# İsteğin yöntemi ve yolu (ASGI ara katmanı yazar): muhasebe kullanıcısının hangi API'lere
+# girebileceği kullanıcı yüklenirken buradan kontrol edilir.
+current_request: ContextVar[tuple[str, str] | None] = ContextVar("current_request", default=None)
+
+# Muhasebe kullanıcısı yalnız bunlara erişir; diğer tüm API'ler 403 döner (ekranda gizlemek yetmez).
+_ACCOUNTING_EXACT = {
+    ("GET", "/api/v1/auth/me"), ("PATCH", "/api/v1/auth/me"), ("POST", "/api/v1/auth/logout"),
+    ("POST", "/api/v1/auth/refresh"), ("POST", "/api/v1/auth/complete-password-reset"),
+    ("GET", "/api/v1/auth/tenant-context"),
+}
+_ACCOUNTING_PREFIXES = (
+    ("*", "/api/v1/accounting/"), ("*", "/api/v1/notifications"), ("*", "/api/v1/push/"),
+    ("GET", "/api/v1/personnel-payments/monthly"),
+)
+
+
+def accounting_may_access(method: str, path: str) -> bool:
+    path = path.rstrip("/") or "/"
+    if (method, path) in _ACCOUNTING_EXACT:
+        return True
+    return any(m in ("*", method) and (path + "/").startswith(p.rstrip("/") + "/")
+               for m, p in _ACCOUNTING_PREFIXES)
+
+
+def _check_accounting_scope(user: User) -> None:
+    if not is_accounting(user):
+        return
+    request = current_request.get()
+    if request is None or not accounting_may_access(*request):
+        raise HTTPException(status_code=403, detail="Muhasebe hesabı bu işleme erişemez.")
 
 
 def _reject_forced_password_change(payload: dict) -> None:
@@ -67,6 +107,7 @@ async def _get_user_by_sub(db: AsyncSession, sub: str, token_version: int | None
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Oturum sona ermiş, lütfen tekrar giriş yapın.",
         )
+    _check_accounting_scope(user)
     return user
 
 

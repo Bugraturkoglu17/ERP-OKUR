@@ -35,6 +35,7 @@ type BackendWorkOrder = {
   priority: string; service_type?: string | null; notification_method?: string | null; status: string; due_date?: string;
   created_at: string; updated_at: string; photo_count?: number; has_critical_report?: boolean; progress_pct?: number;
   installation_project_id?: string | null; installation_project_name?: string | null;
+  invoiced_at?: string | null; invoiced_by_name?: string | null;
 };
 
 export type WorkOrder = {
@@ -50,6 +51,8 @@ export type WorkOrder = {
   /** Tamamlanan aşama / toplam aşama (%); sunucuda hesaplanır. */
   progress_pct: number;
   installation_project_id: string | null; installation_project_name: string | null;
+  /** Muhasebe faturalandı işareti (yönetici yalnız görür). */
+  invoiced_at: string | null; invoiced_by_name: string | null;
 };
 
 export type TeamUser = {
@@ -105,6 +108,8 @@ function normalizeWorkOrder(item: BackendWorkOrder): WorkOrder {
     progress_pct: item.progress_pct ?? 0,
     installation_project_id: item.installation_project_id ?? null,
     installation_project_name: item.installation_project_name ?? null,
+    invoiced_at: item.invoiced_at ?? null,
+    invoiced_by_name: item.invoiced_by_name ?? null,
   };
 }
 
@@ -131,6 +136,8 @@ export const getWorkOrderSummary = () => apiGet<WorkOrderSummary>("/work-orders/
 export type WorkOrderQuery = {
   group?: WorkOrderStatus; overdue?: boolean; q?: string; category?: WorkOrderCategory | "";
   priority?: WorkOrderPriority | ""; assignee?: string; assigned_only?: boolean;
+  /** Fatura durumu: "true" faturalandı, "false" faturalanmadı (false değer süzüldüğü için metin). */
+  invoiced?: "true" | "false" | "";
   sort?: "created" | "updated" | "priority_due"; limit: number; offset?: number;
 };
 export async function getWorkOrderPage(query: WorkOrderQuery): Promise<WorkOrder[]> {
@@ -147,7 +154,7 @@ export async function getTeamUsers(): Promise<TeamUser[]> {
   const users = await apiGet<TeamUser[]>("/auth/users");
   return (Array.isArray(users) ? users : []).filter((user) => {
     const role = user.default_role ?? "";
-    return user.is_active && !role.includes("admin") && !role.includes("manager");
+    return user.is_active && !role.includes("admin") && !role.includes("manager") && role !== "muhasebe";
   });
 }
 

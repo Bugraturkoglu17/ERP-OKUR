@@ -4,6 +4,7 @@ export type RootRedirectConfig = {
   authStoreKey: string;
   platformHome: string;
   managerHome: string;
+  accountingHome: string;
   userHome: string;
   loginPath: string;
 };
@@ -14,6 +15,7 @@ export const ROOT_REDIRECT_CONFIG: RootRedirectConfig = {
   authStoreKey: "auth_store",
   platformHome: "/platform",
   managerHome: ROLE_PANEL_HOME.MANAGER,
+  accountingHome: ROLE_PANEL_HOME.ACCOUNTING,
   userHome: ROLE_PANEL_HOME.USER,
   loginPath: "/login",
 };
@@ -41,6 +43,7 @@ export function resolveRootTarget(cfg: RootRedirectConfig): string {
     const roles: unknown[] = Array.isArray(payload.roles) ? payload.roles : [];
     if (roles.indexOf("platform_admin") >= 0) return cfg.platformHome;
     if (roles.indexOf("manager") >= 0 || roles.indexOf("admin") >= 0) return cfg.managerHome;
+    if (roles.indexOf("muhasebe") >= 0) return cfg.accountingHome;
     return cfg.userHome;
   }
   // Geçersiz/süresi dolmuş oturum artıkları, eski verilerle panellere geçici

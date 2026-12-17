@@ -39,6 +39,7 @@ export const AUTH_STORE_KEY = "auth_store";
 function mapJwtToRole(roles: string[]): UserRole {
   if (roles.includes("platform_admin")) return "ADMIN";
   if (roles.includes("admin") || roles.includes("manager")) return "MANAGER";
+  if (roles.includes("muhasebe")) return "ACCOUNTING";
   return "USER";
 }
 

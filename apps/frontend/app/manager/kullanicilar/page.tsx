@@ -33,7 +33,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/shadcn/tooltip";
 
 type UserRow = { id: string; full_name: string; email: string; phone?: string; is_active: boolean; default_role?: string; force_password_change: boolean; onboarding_complete: boolean };
-type FormState = { first_name: string; last_name: string; email: string; phone: string; password: string; role: "user" | "manager"; is_active: boolean };
+type FormState = { first_name: string; last_name: string; email: string; phone: string; password: string; role: "user" | "manager" | "muhasebe"; is_active: boolean };
 type Confirm = { kind: "delete" | "reset"; user: UserRow };
 type BadgeVariant = "success" | "muted" | "warning" | "info" | "secondary";
 
@@ -47,6 +47,7 @@ function splitName(fullName: string) {
 function uiRole(user: UserRow) {
   if ((user.default_role ?? "").includes("platform_admin")) return "ADMIN";
   if (["admin", "manager"].includes(user.default_role ?? "")) return "MANAGER";
+  if (user.default_role === "muhasebe") return "ACCOUNTING";
   return "USER";
 }
 
@@ -55,10 +56,10 @@ function displayName(user: UserRow) {
 }
 
 const initialsOf = (name: string) => name.split(" ").map((part) => part[0]).slice(0, 2).join("").toLocaleUpperCase("tr-TR");
-const roleLabelOf = (role: string) => role === "ADMIN" ? "Geliştirici Admin" : role === "MANAGER" ? "Yönetici" : "Kullanıcı";
+const roleLabelOf = (role: string) => role === "ADMIN" ? "Geliştirici Admin" : role === "MANAGER" ? "Yönetici" : role === "ACCOUNTING" ? "Muhasebe" : "Kullanıcı";
 const statusOf = (user: UserRow) => !user.is_active ? "Pasif" : user.force_password_change || !user.onboarding_complete ? "İlk giriş bekliyor" : "Aktif";
 const STATUS_BADGE: Record<string, BadgeVariant> = { "Aktif": "success", "Pasif": "muted", "İlk giriş bekliyor": "warning" };
-const ROLE_BADGE: Record<string, BadgeVariant> = { ADMIN: "secondary", MANAGER: "info", USER: "muted" };
+const ROLE_BADGE: Record<string, BadgeVariant> = { ADMIN: "secondary", MANAGER: "info", ACCOUNTING: "warning", USER: "muted" };
 
 function errorMessage(cause: unknown) {
   const detail = (cause as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -143,7 +144,7 @@ export default function ManagerUsersPage() {
   const openEdit = (user: UserRow) => {
     const name = splitName(user.full_name);
     setEditing(user);
-    setForm({ ...emptyForm, first_name: toUpperTr(name.first_name), last_name: toUpperTr(name.last_name), email: /^hesap-[^@]+@[^@]+\.local$/.test(user.email) ? "" : user.email, phone: phoneDigits(user.phone), role: uiRole(user) === "MANAGER" ? "manager" : "user", is_active: user.is_active });
+    setForm({ ...emptyForm, first_name: toUpperTr(name.first_name), last_name: toUpperTr(name.last_name), email: /^hesap-[^@]+@[^@]+\.local$/.test(user.email) ? "" : user.email, phone: phoneDigits(user.phone), role: uiRole(user) === "MANAGER" ? "manager" : uiRole(user) === "ACCOUNTING" ? "muhasebe" : "user", is_active: user.is_active });
     setFormError("");
     setModalOpen(true);
   };
@@ -393,13 +394,15 @@ export default function ManagerUsersPage() {
               <FieldLabel htmlFor="k-eposta">E-posta (isteğe bağlı)</FieldLabel>
               <Input id="k-eposta" type="email" disabled={Boolean(editing)} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
             </Field>
-            <Field data-disabled={!isAdmin || undefined}>
+            <Field data-disabled={(!isAdmin && Boolean(editing)) || undefined}>
               <FieldLabel htmlFor="k-rol">Rol *</FieldLabel>
-              <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value as FormState["role"] })} disabled={!isAdmin}>
+              {/* Yönetici yeni hesapta Kullanıcı veya Muhasebe seçer; var olan hesabın rolünü yalnız geliştirici admin değiştirir. */}
+              <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value as FormState["role"] })} disabled={!isAdmin && Boolean(editing)}>
                 <SelectTrigger id="k-rol"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value="user">Kullanıcı</SelectItem>
+                    <SelectItem value="muhasebe">Muhasebe</SelectItem>
                     {isAdmin && <SelectItem value="manager">Yönetici</SelectItem>}
                   </SelectGroup>
                 </SelectContent>

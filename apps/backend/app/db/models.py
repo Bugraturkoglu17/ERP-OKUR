@@ -1274,6 +1274,10 @@ class WorkOrder(SQLModel, table=True):
     project_link_stage_id: Optional[UUID]     = Field(foreign_key="installation_project_stages.id", default=None)
     # İşi yapan taşeron (isteğe bağlı): taşeron kartındaki iş yükü ve puan bu bağdan hesaplanır.
     subcontractor_id:     Optional[UUID]      = Field(foreign_key="subcontractors.id", default=None, index=True)
+    # Muhasebe faturalandı işareti: boşsa faturalanmadı; kim/ne zaman işaretlediği saklanır.
+    invoiced_at:          Optional[datetime]  = Field(default=None, index=True)
+    invoiced_by:          Optional[UUID]      = Field(foreign_key="users.id", default=None)
+    invoiced_by_name:     Optional[str]       = Field(default=None, max_length=255)
 
     public_links:        List["WorkOrderPublicLink"]      = Relationship(back_populates="work_order")
     photos:               List["WorkOrderPhoto"]           = Relationship(back_populates="work_order")

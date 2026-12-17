@@ -1,15 +1,17 @@
-export type UserRole = "ADMIN" | "MANAGER" | "USER";
+export type UserRole = "ADMIN" | "MANAGER" | "USER" | "ACCOUNTING";
 
 export const ROLE_LABEL: Record<UserRole, string> = {
   ADMIN: "Admin",
   MANAGER: "Yönetici",
   USER: "Kullanıcı",
+  ACCOUNTING: "Muhasebe",
 };
 
 export const ROLE_PANEL_HOME: Record<UserRole, string> = {
   ADMIN: "/admin/dashboard",
   MANAGER: "/manager/dashboard",
   USER: "/user/dashboard",
+  ACCOUNTING: "/muhasebe/is-emirleri",
 };
 
 export const ADMIN_PERMISSIONS = [
@@ -59,4 +61,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly string[]> = {
   ADMIN: ADMIN_PERMISSIONS,
   MANAGER: MANAGER_PERMISSIONS,
   USER: USER_PERMISSIONS,
+  // Muhasebe: yalnız tamamlanan iş emirlerinin fatura durumu ve personel hakediş (backend sınırlar).
+  ACCOUNTING: ["PROFILE_READ_SELF", "PROFILE_UPDATE_SELF"],
 };

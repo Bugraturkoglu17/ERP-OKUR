@@ -19,6 +19,7 @@ import { CountBadge } from "@/components/ui/CountBadge";
 import { ZoomableImage } from "@/components/ui/zoomable-image";
 import { CompletionPanel, formatDateTime as formatCompletionTime, useWorkOrderCompletion } from "@/components/work-order/completion-panel";
 import { MaterialPriceCard } from "@/components/work-order/material-price-card";
+import { InvoiceBadge } from "@/components/accounting/invoice-status";
 import { MaterialTitle } from "@/components/retail-stock/material-picker";
 import { ProjectLinkControl } from "@/components/work-order/project-link-control";
 import { PersonnelFeeDeleteNotice, PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
@@ -29,6 +30,7 @@ import { useRefreshSignal } from "@/lib/refresh-signal";
 
 type WorkOrder = {
   id: string; project_id: string; project_name?: string; project_no?: string;
+  invoiced_at?: string | null; invoiced_by_name?: string | null;
   installation_project_id?: string | null; installation_project_name?: string | null;
   project_link_removable?: boolean; assigned_to_user_id?: string | null;
   project_region?: string; project_city?: string; project_address?: string;
@@ -1409,6 +1411,9 @@ export default function WorkOrderDetailPage() {
                 <span className="text-[11px] font-medium border border-border rounded-full px-2 py-0.5 text-muted-foreground">
                   Bildirim: {wo.notification_method_label}
                 </span>
+              )}
+              {isManager && ["completed", "approved"].includes(wo.status) && (
+                <InvoiceBadge invoicedAt={wo.invoiced_at ?? null} invoicedBy={wo.invoiced_by_name ?? null} />
               )}
               {hasCriticalReport && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-100">
