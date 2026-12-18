@@ -71,7 +71,7 @@ WORK_TYPE_LABELS = {
 DEFAULT_STAGES = [
     (1, "Hazırlık"),
     (2, "Uygulama / İmalat"),
-    (3, "Kontrol / Test"),
+    # "Kontrol / Test" (3) 18.12.2026 itibarıyla yok; Tamamlandı kod içinde 4 ile tanınır.
     (4, "Tamamlandı"),
 ]
 
@@ -677,7 +677,7 @@ async def create_work_order(
 
     await db.flush()  # wo.id kesinleşsin
 
-    # 4 aşama otomatik oluştur
+    # Aşamaları otomatik oluştur (Hazırlık, Uygulama / İmalat, Tamamlandı)
     for order, name in DEFAULT_STAGES:
         db.add(WorkOrderStage(
             id=uuid4(), work_order_id=wo.id,
@@ -1850,13 +1850,37 @@ async def update_stage(
         raise HTTPException(404, "İş emri bulunamadı.")
     _ensure_work_order_access(wo, user)
 
-    if payload.status is not None:
-        if _workflow_value(wo.status) in _CLOSED_STATUSES and payload.status != stage.status:
+    # Aşamalar sırayla ilerler (18.12.2026): kullanıcı durum seçmez; sıradaki aşamayı
+    # tamamlar ("completed") ya da son tamamladığı aşamayı geri alır ("in_progress").
+    # Aynı durumun tekrar gönderilmesi yalnız not güncellemesidir.
+    status_changed = payload.status is not None and payload.status != stage.status
+    if status_changed:
+        if _workflow_value(wo.status) in _CLOSED_STATUSES:
             raise HTTPException(409, "Tamamlanmış veya iptal edilmiş iş emrinin aşamaları değiştirilemez.")
         if _workflow_value(wo.status) in {"planned", "draft", "sent", "approval_pending"}:
             raise HTTPException(409, "Aşamaları güncellemeden önce süreci başlatmalısınız.")
-        if payload.status not in {"planned", "in_progress", "completed", "cancelled"}:
-            raise HTTPException(400, "Geçersiz aşama durumu.")
+        if payload.status not in {"in_progress", "completed"}:
+            raise HTTPException(400, "Aşama yalnızca tamamlanabilir veya geri alınabilir.")
+        ordered = list((await db.execute(
+            select(WorkOrderStage)
+            .where(WorkOrderStage.work_order_id == work_order_id)
+            .order_by(WorkOrderStage.stage_order)
+        )).scalars().all())
+        position = next(i for i, item in enumerate(ordered) if item.id == stage.id)
+        if payload.status == "completed":
+            if any(item.status != "completed" for item in ordered[:position]):
+                raise HTTPException(409, "Önce önceki aşamaları tamamlayın.")
+        else:
+            if stage.status != "completed" or any(item.status == "completed" for item in ordered[position + 1:]):
+                raise HTTPException(409, "Yalnızca son tamamlanan aşama geri alınabilir.")
+            for later in ordered[position + 1:]:
+                if later.status == "in_progress":
+                    later.status = "planned"
+        if payload.status == "completed" and position + 1 < len(ordered) and ordered[position + 1].status == "planned":
+            following = ordered[position + 1]
+            following.status = "in_progress"
+            following.updated_at = utc_now()
+            following.updated_by_name = user.full_name
         if stage.stage_order == 4 and payload.status == "completed":
             completion_photos = await db.execute(
                 select(WorkOrderPhoto).where(
@@ -1881,7 +1905,11 @@ async def update_stage(
         .order_by(WorkOrderStage.stage_order)
     )
     all_stages = list(stages_r.scalars().all())
-    if stage.stage_order == 4 and stage.status == "completed":
+    # Yalnız not eklendiyse iş emrinin durumu yeniden hesaplanmaz (tamamlanma zamanı,
+    # "iş tamamlandı" bildirimi tekrarlanmaz; başlamış iş "Planlanacak"a düşmez).
+    if not status_changed:
+        pass
+    elif stage.stage_order == 4 and stage.status == "completed":
         completed_at = utc_now()
         for item in all_stages:
             item.status = "completed"
@@ -1903,13 +1931,14 @@ async def update_stage(
 
     await _log_activity(
         db, wo.id, wo.project_id, "stage_updated",
-        f"{stage.stage_name} aşaması: {STAGE_STATUS_LABELS.get(stage.status, stage.status)}",
+        f"{stage.stage_name} aşaması: {STAGE_STATUS_LABELS.get(stage.status, stage.status)}"
+        if status_changed else f"{stage.stage_name} aşamasına not eklendi",
         payload.description,
     )
 
     # Karşı tarafa haber ver: son aşama tamamlandıysa "iş emri tamamlandı",
     # aksi halde hangi aşamanın ne olduğunu söyleyen bir güncelleme.
-    finished = stage.stage_order == 4 and stage.status == "completed"
+    finished = status_changed and stage.stage_order == 4 and stage.status == "completed"
     for recipient_id in _other_parties(wo, user):
         await notify(
             db, user_id=recipient_id, tenant_id=wo.tenant_id, work_order_id=wo.id,
@@ -1917,6 +1946,7 @@ async def update_stage(
             title="İş emri tamamlandı" if finished else "Aşama güncellendi",
             body=(
                 f"{user.full_name} — {wo.title}" if finished
+                else f"{user.full_name} — {wo.title}: {stage.stage_name} aşamasına not eklendi" if not status_changed
                 else f"{user.full_name} — {wo.title}: {stage.stage_name} → {STAGE_STATUS_LABELS.get(stage.status, stage.status)}"
             ),
         )
@@ -1949,7 +1979,7 @@ async def upload_admin_photo(
     _ensure_work_order_access(wo, user)
     if _workflow_value(wo.status) in _CLOSED_STATUSES:
         raise HTTPException(409, "Kapanmış iş emrine dosya eklenemez.")
-    if photo_type not in {"before", "after", "issue", "completion"}:
+    if photo_type not in {"before", "after", "completion"}:
         raise HTTPException(400, "Geçersiz fotoğraf kaynağı.")
     # DWG (AutoCAD çizimi) uzantıya göre tanınır: tarayıcılar DWG için tür
     # bilgisini boş, "application/octet-stream" ya da "image/vnd.dwg" gönderir.
@@ -2344,7 +2374,7 @@ async def public_upload_photo(
     # Oturumsuz uç: uygulamadaki kurallar aynen geçerli (kapalı iş, tür, boyut).
     if _workflow_value(wo.status) in _CLOSED_STATUSES:
         raise HTTPException(409, "Kapanmış iş emrine dosya eklenemez.")
-    if photo_type not in {"before", "after", "issue", "completion"}:
+    if photo_type not in {"before", "after", "completion"}:
         raise HTTPException(400, "Geçersiz fotoğraf kaynağı.")
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(400, "Yalnızca JPG, JPEG veya PNG fotoğraf yükleyebilirsiniz.")

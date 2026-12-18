@@ -129,17 +129,9 @@ const STAGE_STATUS_LABEL: Record<string, string> = {
   cancelled:   "İptal Edildi",
 };
 
-const STAGE_STATUS_OPTS = [
-  { value: "planned",     label: "Planlandı"     },
-  { value: "in_progress", label: "Devam Ediyor"  },
-  { value: "completed",   label: "Tamamlandı"    },
-  { value: "cancelled",   label: "İptal Edildi"  },
-];
-
 const STAGE_PHOTO_TYPE: Record<number, string> = {
   1: "before",
   2: "after",
-  3: "issue",
   4: "completion",
 };
 
@@ -437,12 +429,16 @@ function CreateReportModal({ woId, onClose, onDone }: {
 
 // ── Aşama Güncelle Modal ───────────────────────────────────────────────────────
 
-function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onBeforeComplete, onClose, onDone }: {
-  stage: Stage; woId: string; hasCompletionPhoto: boolean; hasServiceForm: boolean;
+/** Aşama penceresi (18.12.2026): durum seçimi yok. "complete" sıradaki aşamayı tamamlar,
+ *  "note" tamamlanmış aşamaya not / fotoğraf ekler (durum değişmez). */
+function StageUpdateModal({ stage, mode, position, total, woId, closed, hasCompletionPhoto, hasServiceForm, onBeforeComplete, onClose, onDone }: {
+  stage: Stage; mode: "complete" | "note"; position: number; total: number; woId: string; closed: boolean;
+  hasCompletionPhoto: boolean; hasServiceForm: boolean;
   onBeforeComplete: () => Promise<void>;
   onClose: () => void; onDone: (s: Stage) => void;
 }) {
-  const [status,      setStatus]      = useState(stage.status);
+  const completingStage = mode === "complete";
+  const isFinal = stage.stage_order === 4;
   const [description, setDescription] = useState(stage.description ?? "");
   const [files,       setFiles]       = useState<File[]>([]);
   const [busy,        setBusy]        = useState(false);
@@ -457,11 +453,11 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
   };
 
   const handleSave = async () => {
-    if (stage.stage_order === 4 && status === "completed" && files.length === 0 && !hasCompletionPhoto) {
+    if (completingStage && isFinal && files.length === 0 && !hasCompletionPhoto) {
       setErr("Tamamlandı aşaması için en az bir saha fotoğrafı eklemelisiniz.");
       return;
     }
-    const completing = stage.stage_order === 4 && status === "completed";
+    const completing = completingStage && isFinal;
     if (completing && !hasServiceForm) {
       setErr("Tamamlamadan önce Servis Formu bölümünden servis formunu yükleyin.");
       return;
@@ -474,7 +470,7 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
       let uploadedBytes = 0;
       for (const file of files) {
         const body = new FormData();
-        body.append("photo_type", STAGE_PHOTO_TYPE[stage.stage_order] ?? "issue");
+        body.append("photo_type", STAGE_PHOTO_TYPE[stage.stage_order] ?? "after");
         body.append("file", file);
         await uploadFormData(`/work-orders/${woId}/photos`, {
           formData: body,
@@ -484,7 +480,9 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
       }
       const updated = await apiPatch<Stage>(
         `/work-orders/${woId}/stages/${stage.id}`,
-        { status, description: description.trim() || null },
+        completingStage
+          ? { status: "completed", description: description.trim() || null }
+          : { description: description.trim() || null },
       );
       onDone(updated);
     } catch (reason) {
@@ -500,32 +498,11 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
             <h2 className="text-sm font-bold text-foreground">{stage.stage_name}</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Aşama {stage.stage_order} / 4</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Aşama {position} / {total}</p>
           </div>
           <button onClick={onClose}><X className="h-5 w-5 text-muted-foreground hover:text-foreground" /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-2">Durum</label>
-            <div className="grid grid-cols-2 gap-2">
-              {STAGE_STATUS_OPTS.map(opt => (
-                <button
-                  key={opt.value}
-                  onClick={() => setStatus(opt.value)}
-                  className={`rounded-xl border-2 py-2.5 text-xs font-semibold transition-all ${
-                    status === opt.value
-                      ? opt.value === "completed"   ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                        : opt.value === "in_progress" ? "border-amber-500 bg-amber-50 text-amber-700"
-                        : opt.value === "cancelled"   ? "border-red-400 bg-red-50 text-red-600"
-                        : "border-slate-500 bg-muted/50 text-foreground"
-                      : "border-border text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1">Açıklama (İsteğe Bağlı)</label>
             <textarea
@@ -536,11 +513,11 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
               className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-primary focus:outline-none resize-none"
             />
           </div>
-          <div>
+          {!closed && <div>
             <div className="mb-2 flex items-center justify-between gap-3">
               <label className="block text-xs font-medium text-muted-foreground">
-                {stage.stage_order === 4 ? "Tamamlama Fotoğrafı" : "Aşama Fotoğrafı (İsteğe Bağlı)"}
-                {stage.stage_order === 4 && status === "completed" && <span className="text-red-500"> *</span>}
+                {isFinal && completingStage ? "Tamamlama Fotoğrafı" : "Aşama Fotoğrafı (İsteğe Bağlı)"}
+                {isFinal && completingStage && <span className="text-red-500"> *</span>}
               </label>
               {stage.stage_order === 4 && hasCompletionPhoto && (
                 <span className="text-[10px] font-medium text-emerald-600">Mevcut fotoğraf var</span>
@@ -566,7 +543,10 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
               </div>
             )}
             <p className="mt-1.5 text-[10px] text-muted-foreground">Yüklenen görseller Saha Fotoğrafları bölümünde görünür.</p>
-          </div>
+          </div>}
+          {completingStage && (isFinal
+            ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">İş tamamlanınca kullanılan malzemeler stoktan düşer; servis formu ve en az bir tamamlama fotoğrafı gerekir.</p>
+            : <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">Kaydedince bu aşama <b>Tamamlandı</b> olur, sıradaki aşama başlar.</p>)}
           {err && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{err}</p>}
           {uploadProgress !== null && <div><div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${uploadProgress}%` }} /></div><p className="mt-1 text-right text-xs text-muted-foreground">%{uploadProgress}</p></div>}
         </div>
@@ -576,9 +556,10 @@ function StageUpdateModal({ stage, woId, hasCompletionPhoto, hasServiceForm, onB
             Vazgeç
           </button>
           <button onClick={handleSave} disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50">
+            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${
+              completingStage && !isFinal ? "bg-emerald-600 hover:bg-emerald-700" : "bg-primary hover:bg-primary/90"}`}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            Kaydet
+            {!completingStage ? "Kaydet" : isFinal ? "İşi Tamamla" : "Aşamayı Tamamla"}
           </button>
         </div>
       </div>
@@ -782,7 +763,25 @@ export default function WorkOrderDetailPage() {
       : prev.map(stage => stage.id === updated.id ? updated : stage));
     setStageModal(null);
     void Promise.all([loadStages(), loadPhotos(), loadWorkOrder()]);
-    showSuccess("Aşama güncellendi.");
+    showSuccess(stageMode === "note" ? "Aşama notu kaydedildi." : "Aşama tamamlandı.");
+  };
+
+  // Aşamalar sırayla ilerler: sıradaki aşama "Tamamla" ile kapanır, son tamamlanan aşama geri alınabilir.
+  const [stageMode, setStageMode] = useState<"complete" | "note">("complete");
+  const openStage = (stage: Stage, mode: "complete" | "note") => { setStageMode(mode); setStageModal(stage); };
+  const [undoingStage, setUndoingStage] = useState<string | null>(null);
+  const handleStageUndo = async (stage: Stage) => {
+    if (!confirm(`"${stage.stage_name}" aşamasının tamamlanması geri alınsın mı? Aşama yeniden "Devam Ediyor" olur.`)) return;
+    setUndoingStage(stage.id);
+    try {
+      await apiPatch(`/work-orders/${id}/stages/${stage.id}`, { status: "in_progress" });
+      await Promise.all([loadStages(), loadWorkOrder()]);
+      showSuccess("Aşama geri alındı.");
+    } catch (reason) {
+      showError(getRequestErrorMessage(reason, "Aşama geri alınamadı."));
+    } finally {
+      setUndoingStage(null);
+    }
   };
 
   const [starting, setStarting] = useState(false);
@@ -909,8 +908,7 @@ export default function WorkOrderDetailPage() {
   const computedSt = computedStatus(stages);
   const statusCls = STATUS_COLOR[wo.status] ?? "bg-muted text-muted-foreground";
   const photoSourceLabel: Record<string, string> = {
-    before: "Hazırlık", after: "Uygulama / İmalat",
-    issue: "Kontrol / Test", completion: "Tamamlandı",
+    before: "Hazırlık", after: "Uygulama / İmalat", completion: "Tamamlandı",
   };
   const allPhotoItems = photos.map((photo) => ({
       key: `work:${photo.id}`, id: photo.id, kind: "work" as const,
@@ -1058,13 +1056,16 @@ export default function WorkOrderDetailPage() {
     const finalStageCompleted = stages.some(stage => stage.stage_order === 4 && stage.status === "completed");
     const progressPct = finalStageCompleted ? 100 : stages.length > 0 ? Math.round((completed / stages.length) * 100) : 0;
     const notStartedYet = ["planned", "draft", "sent", "approval_pending"].includes(wo!.status);
+    const stagesClosed = ["completed", "approved", "cancelled", "failed"].includes(wo!.status);
+    const currentIdx = stages.findIndex(s => s.status !== "completed");
+    const lastDoneIdx = (currentIdx === -1 ? stages.length : currentIdx) - 1;
 
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-semibold text-foreground">4 Aşamalı Takip Çizelgesi</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Her aşamayı güncelleyerek iş ilerlemesini kaydedin</p>
+            <p className="text-sm font-semibold text-foreground">{stages.length} Aşamalı Takip Çizelgesi</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Sıradaki aşamayı tamamlayarak ilerleyin</p>
           </div>
           <div className="text-right">
             <p className="text-lg font-bold text-foreground">{progressPct}%</p>
@@ -1131,7 +1132,7 @@ export default function WorkOrderDetailPage() {
                     </div>
 
                     {stage.description && (
-                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{stage.description}</p>
+                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{stage.description}</p>
                     )}
 
                     {stage.updated_at && (
@@ -1141,16 +1142,33 @@ export default function WorkOrderDetailPage() {
                         <span>{fmtDateTime(stage.updated_at)}</span>
                       </div>
                     )}
+
+                    {isUser && isCompleted && (
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-medium">
+                        <button type="button" onClick={() => openStage(stage, "note")}
+                          className="text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                          {stagesClosed ? "Not ekle" : "Not / fotoğraf ekle"}
+                        </button>
+                        {!stagesClosed && idx === lastDoneIdx && (
+                          <button type="button" onClick={() => void handleStageUndo(stage)} disabled={undoingStage === stage.id}
+                            className="text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50">
+                            {undoingStage === stage.id ? "Geri alınıyor…" : "Geri al"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {isUser && (
+                  {isUser && !isCompleted && !stagesClosed && (
                     <button
-                      onClick={() => setStageModal(stage)}
-                      disabled={notStartedYet}
-                      title={notStartedYet ? "Önce süreci başlatmalısınız" : undefined}
-                      className="shrink-0 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent active:scale-95 transition-transform disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-card"
+                      onClick={() => openStage(stage, "complete")}
+                      disabled={notStartedYet || idx !== currentIdx}
+                      title={notStartedYet ? "Önce süreci başlatmalısınız"
+                        : idx !== currentIdx ? `Önce "${stages[currentIdx]?.stage_name}" aşamasını tamamlayın` : undefined}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 active:scale-95 transition-transform disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-card disabled:text-muted-foreground disabled:opacity-60"
                     >
-                      Güncelle
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {stage.stage_order === 4 ? "İşi Tamamla" : "Tamamla"}
                     </button>
                   )}
                 </div>
@@ -1218,7 +1236,6 @@ export default function WorkOrderDetailPage() {
             >
               <option value="before">Hazırlık</option>
               <option value="after">Uygulama / İmalat</option>
-              <option value="issue">Kontrol / Test</option>
               <option value="completion">Tamamlandı</option>
             </select>
             <PhotoPickerButtons onFiles={handlePhotoUpload} disabled={uploading} />
@@ -1664,6 +1681,10 @@ export default function WorkOrderDetailPage() {
       {isUser && stageModal && (
         <StageUpdateModal
           stage={stageModal}
+          mode={stageMode}
+          closed={["completed", "approved", "cancelled", "failed"].includes(wo.status)}
+          position={stages.findIndex((item) => item.id === stageModal.id) + 1}
+          total={stages.length}
           woId={wo.id}
           hasCompletionPhoto={photos.some(photo => photo.photo_type === "completion")}
           hasServiceForm={completion.hasForm}

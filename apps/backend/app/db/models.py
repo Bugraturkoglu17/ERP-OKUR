@@ -1398,7 +1398,7 @@ class WorkOrderReportPhoto(SQLModel, table=True):
 
 
 class WorkOrderStage(SQLModel, table=True):
-    """İş emri 4 aşamalı takip çizelgesi."""
+    """İş emri aşamalı takip çizelgesi (Hazırlık, Uygulama / İmalat, Tamamlandı=4)."""
 
     __tablename__ = "work_order_stages"
 
