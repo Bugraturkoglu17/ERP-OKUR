@@ -12,7 +12,8 @@ const input = "rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm o
 const emptyDraft: Draft = { name: "", phone: "", note: "" };
 
 /** Programa giriş hesabı olmayan personel (yardımcı vb.): düğme + açılır pencerede ekle, düzelt, pasife al, sil. */
-export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
+/** iconOnMobile: telefonda düğmede yazı gizlenir, yalnız ikon ve sayı görünür (Zimmet sayfası). */
+export function WorkerManager({ onChanged, iconOnMobile = false }: { onChanged?: () => void; iconOnMobile?: boolean }) {
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [workers, setWorkers] = useState<Worker[] | null>(null);
@@ -81,10 +82,10 @@ export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <>
-      <button type="button" onClick={() => openDialog(true)}
+      <button type="button" onClick={() => openDialog(true)} aria-label="Hesapsız personel" title="Hesapsız personel"
         className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50">
         <Users className="h-4 w-4 text-amber-600" />
-        Hesapsız personel
+        <span className={iconOnMobile ? "hidden sm:inline" : undefined}>Hesapsız personel</span>
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-800">{workers ? activeCount : "…"}</span>
       </button>
 
@@ -95,7 +96,8 @@ export function WorkerManager({ onChanged }: { onChanged?: () => void }) {
               <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <Users className="h-4 w-4 text-amber-600" />Hesabı olmayan personel
               </DialogTitle>
-              <DialogDescription className="mt-1 text-xs text-slate-500">
+              {/* Açıklama ekranda gösterilmez (18.12.2026); yalnız ekran okuyucular için kalır. */}
+              <DialogDescription className="sr-only">
                 Programa giriş hesabı olmayan çalışanlar (ör. yardımcılar). Bu liste Personel Hakediş ve Zimmet bölümlerinde ortaktır. Pasife alınan kişi yeni kayıtlarda listelenmez, geçmiş hakediş ve zimmetleri korunur. Hiç ücreti ve zimmeti olmayan kayıt silinebilir.
               </DialogDescription>
             </div>

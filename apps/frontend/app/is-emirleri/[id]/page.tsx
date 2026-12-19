@@ -24,6 +24,7 @@ import { MaterialTitle } from "@/components/retail-stock/material-picker";
 import { ProjectLinkControl } from "@/components/work-order/project-link-control";
 import { PersonnelFeeDeleteNotice, PersonnelPaymentCard } from "@/components/work-order/personnel-payment-card";
 import { BackLink } from "@/components/ui/back-link";
+import { useInCorporateShell } from "@/components/layout/shell-context";
 import { useRefreshSignal } from "@/lib/refresh-signal";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -149,18 +150,8 @@ function fmtDateTime(s?: string | null) {
   return new Date(utc).toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-function computedStatus(stages: Stage[]): { label: string; cls: string } {
-  if (!stages.length) return { label: "Açık", cls: "bg-muted text-muted-foreground" };
-  const statuses = stages.map(s => s.status);
-  if (statuses[statuses.length - 1] === "completed") return { label: "Tamamlandı", cls: "bg-emerald-100 text-emerald-700" };
-  if (statuses.every(s => s === "cancelled")) return { label: "İptal Edildi", cls: "bg-red-50 text-red-600" };
-  if (statuses.some(s => s === "in_progress")) return { label: "Devam Ediyor", cls: "bg-amber-100 text-amber-700" };
-  if (statuses.some(s => s === "completed")) return { label: "Devam Ediyor", cls: "bg-amber-100 text-amber-700" };
-  return { label: "Açık", cls: "bg-muted text-muted-foreground" };
-}
-
 function workOrderStatusLabel(status: string) {
-  if (["draft", "sent", "approval_pending"].includes(status)) return "Planlanacak";
+  if (["planned", "draft", "sent", "approval_pending"].includes(status)) return "Planlanacak";
   if (["started", "material_waiting", "revisit"].includes(status)) return "Devam Ediyor";
   if (["completed", "approved"].includes(status)) return "Tamamlandı";
   if (["cancelled", "failed"].includes(status)) return "İptal Edildi";
@@ -647,6 +638,7 @@ export default function WorkOrderDetailPage() {
   const pathname = usePathname();
   const isManager = pathname.startsWith("/manager/");
   const isUser = pathname.startsWith("/user/");
+  const inShell = useInCorporateShell();
   const backHref = isManager ? "/manager/is-emirleri" : isUser ? "/user/islerim" : "/is-emirleri";
   const storeBase = isManager ? "/manager/magaza-karti" : isUser ? "/user/magaza-karti" : "/projects";
 
@@ -905,7 +897,6 @@ export default function WorkOrderDetailPage() {
     );
   }
 
-  const computedSt = computedStatus(stages);
   const statusCls = STATUS_COLOR[wo.status] ?? "bg-muted text-muted-foreground";
   const photoSourceLabel: Record<string, string> = {
     before: "Hazırlık", after: "Uygulama / İmalat", completion: "Tamamlandı",
@@ -1177,14 +1168,6 @@ export default function WorkOrderDetailPage() {
             );
           })}
         </div>
-
-        {/* Hesaplanan durum */}
-        <div className="rounded-xl border border-border bg-muted/50 px-4 py-3 flex items-center justify-between">
-          <p className="text-xs text-muted-foreground">Hesaplanan Genel Durum:</p>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${computedSt.cls}`}>
-            {computedSt.label}
-          </span>
-        </div>
       </div>
     );
   };
@@ -1385,12 +1368,14 @@ export default function WorkOrderDetailPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-3 pb-10">
 
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <BackLink fallbackHref={backHref} fallbackLabel="İş Emirleri" className="flex items-center gap-1 hover:text-foreground" />
-        <span>/</span>
-        <span className="text-foreground font-medium truncate max-w-xs">{wo.title}</span>
-      </div>
+      {/* Breadcrumb: panel içinde geri tuşu üst çubukta sabit durduğu için yalnız panelsiz eski adreste gösterilir. */}
+      {!inShell && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <BackLink fallbackHref={backHref} fallbackLabel="İş Emirleri" className="flex items-center gap-1 hover:text-foreground" />
+          <span>/</span>
+          <span className="text-foreground font-medium truncate max-w-xs">{wo.title}</span>
+        </div>
+      )}
 
       {successMsg && (
         <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3">
@@ -1506,12 +1491,6 @@ export default function WorkOrderDetailPage() {
           <div>
             <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Termin</p>
             <p className="text-sm text-foreground mt-0.5">{fmtDate(wo.due_date)}</p>
-          </div>
-          <div>
-            <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Genel Durum</p>
-            <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold mt-0.5 ${computedSt.cls}`}>
-              {computedSt.label}
-            </span>
           </div>
           {wo.started_at ? (
             <div>

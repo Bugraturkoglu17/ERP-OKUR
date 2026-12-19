@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AlertCircle, Loader2, ReceiptText, Wallet } from "lucide-react";
-import { BackLink } from "@/components/ui/back-link";
 import { InvoiceBadge, InvoiceToggle } from "@/components/accounting/invoice-status";
 import { MaterialPriceCard } from "@/components/work-order/material-price-card";
 import { getRequestErrorMessage } from "@/lib/api";
@@ -39,14 +38,8 @@ export default function AccountingWorkOrderDetailPage() {
     setData((current) => current && { ...current, work_order: { ...current.work_order, ...updated } });
   }
 
-  const back = (
-    <div className="text-xs text-muted-foreground">
-      <BackLink fallbackHref="/muhasebe/is-emirleri" fallbackLabel="Tamamlanan İş Emirleri" className="flex items-center gap-1 hover:text-foreground" />
-    </div>
-  );
-
   if (error) {
-    return <div className="mx-auto flex max-w-5xl flex-col gap-4">{back}<Alert variant="destructive"><AlertCircle /><AlertDescription>{error}</AlertDescription></Alert></div>;
+    return <div className="mx-auto flex max-w-5xl flex-col gap-4"><Alert variant="destructive"><AlertCircle /><AlertDescription>{error}</AlertDescription></Alert></div>;
   }
   if (!data) {
     return <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />İş emri yükleniyor</div>;
@@ -56,7 +49,6 @@ export default function AccountingWorkOrderDetailPage() {
   const place = [wo.city, wo.district].filter(Boolean).join(" / ");
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      {back}
 
       <Card>
         <CardContent className="flex flex-col gap-4 p-4 sm:p-5">

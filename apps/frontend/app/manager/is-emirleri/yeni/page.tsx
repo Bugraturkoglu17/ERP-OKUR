@@ -230,7 +230,6 @@ export default function NewWorkOrderPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
-      <BackLink fallbackHref="/manager/is-emirleri" fallbackLabel="İş Emirleri" />
       <h1 className="text-2xl font-bold tracking-tight">Yeni İş Emri<InfoHint text="Mağazayı seçin, işi tanımlayın, çalışanı ve stoğun düşüleceği cep deposunu belirleyin." /></h1>
       {draft.restored && <DraftNotice onClear={draft.clear} />}
 

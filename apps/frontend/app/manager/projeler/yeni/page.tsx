@@ -14,7 +14,6 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from "@/components/shadcn/spinner";
 import { Textarea } from "@/components/shadcn/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/shadcn/toggle-group";
-import { BackLink } from "@/components/ui/back-link";
 import { DraftNotice } from "@/components/ui/draft-notice";
 import { useSessionDraft } from "@/lib/use-session-draft";
 import { forgetCurrent } from "@/lib/nav-history";
@@ -93,7 +92,6 @@ export default function NewProjectPage() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
-      <BackLink fallbackHref="/manager/projeler" fallbackLabel="Projeler" />
       <h1 className="text-2xl font-bold tracking-tight">Yeni Proje<InfoHint text="Proje açılınca aşamalar, kontrol listeleri ve projeye özel bir depo otomatik oluşturulur." /></h1>
       {draft.restored && <DraftNotice onClear={draft.clear} />}
 

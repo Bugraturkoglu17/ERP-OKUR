@@ -23,7 +23,6 @@ import { Spinner } from "@/components/shadcn/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/shadcn/table";
 import { Textarea } from "@/components/shadcn/textarea";
 import { MaterialTitle } from "@/components/retail-stock/material-picker";
-import { BackLink } from "@/components/ui/back-link";
 import { ProductionNumbersCard } from "@/components/installation-projects/project-extras";
 import { STATUS_LABEL, normalizeStatus } from "@/services/managerWorkOrders";
 import {
@@ -93,7 +92,6 @@ export default function ProjectTaskPage() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
-      <BackLink fallbackHref="/user/proje-gorevleri" fallbackLabel="Proje Görevlerim" />
       <header>
         <p className="text-xs font-semibold text-muted-foreground">{project.name} · {project.project_type_label}{project.store ? ` · ${project.store.name}` : ""}</p>
         {project.is_member && <Button variant="link" size="sm" asChild className="mt-1 h-auto p-0 text-xs"><Link href={`/user/projeler/${project.id}`}>Projenin tamamını aç</Link></Button>}

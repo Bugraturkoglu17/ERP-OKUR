@@ -52,6 +52,18 @@ export function previousPath(current: string): { path: string; immediate: boolea
   return null;
 }
 
+/** Yolun ait olduğu panel (yönetici / kullanıcı / muhasebe / admin / platform); ortak sayfalarda null. */
+function panelOf(path: string): string | null {
+  return /^\/(manager|user|muhasebe|admin|platform)(?:[/?]|$)/.exec(path)?.[1] ?? null;
+}
+
+/** Sabit geri tuşu paneller arasında geçmez (ör. yönetici ekranından kullanıcı ekranına dönülmez). */
+export function samePanel(a: string, b: string): boolean {
+  const panelA = panelOf(a);
+  const panelB = panelOf(b);
+  return !panelA || !panelB || panelA === panelB;
+}
+
 const LABELS: [RegExp, string][] = [
   [/^\/(manager|user)\/projeler\/yeni/, "Yeni Proje"],
   [/^\/(manager|user)\/projeler\/[^/]+/, "Proje"],
@@ -65,6 +77,8 @@ const LABELS: [RegExp, string][] = [
   [/^\/muhasebe\/is-emirleri\/[^/]+/, "İş emri"],
   [/^\/muhasebe\/is-emirleri/, "Tamamlanan İş Emirleri"],
   [/^\/(manager|muhasebe)\/personel-hakedis/, "Personel Hakediş"],
+  [/^\/manager\/zimmet\/[^/]+/, "Zimmet kartı"],
+  [/^\/manager\/zimmet/, "Zimmet"],
   [/^\/(manager|user)\/magaza-karti\/[^/]+/, "Mağaza kartı"],
   [/^\/(manager|user)\/magaza-karti/, "Mağaza Kartı"],
   [/^\/(manager|user)\/depo-stok/, "Depo & Stok"],

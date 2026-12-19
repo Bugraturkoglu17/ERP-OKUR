@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -14,6 +14,8 @@ import { brand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { HEADER_SLOT_ID } from "@/components/layout/header-slot";
+import { HeaderBackButton } from "@/components/layout/header-back-button";
+import { CorporateShellContext } from "@/components/layout/shell-context";
 import { useMobileDrawer } from "@/hooks/use-mobile-drawer";
 import { Button } from "@/components/shadcn/button";
 import { requestRefresh } from "@/lib/refresh-signal";
@@ -143,9 +145,11 @@ export function CorporateShell({
 }) {
   const drawer = useMobileDrawer();
   const [pageKey, setPageKey] = useState(0);
+  const menuHrefs = useMemo(() => navItems.map((item) => item.href), [navItems]);
 
   return (
     <RoleGuard allowedRoles={allowedRoles} brandTone={brandTone}>
+      <CorporateShellContext.Provider value>
       <div className="flex h-dvh max-w-full overflow-x-clip bg-background">
         <aside className="hidden w-60 shrink-0 lg:block">
           <SidebarContent brandTone={brandTone} title={title} navItems={navItems} mobile={false} onClose={drawer.close} />
@@ -160,13 +164,17 @@ export function CorporateShell({
 
         <div className="flex min-w-0 max-w-full flex-1 flex-col overflow-hidden">
           <header className="fixed inset-x-0 top-0 z-30 flex min-h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 pt-[env(safe-area-inset-top)] shadow-sm backdrop-blur-xl sm:px-6 lg:static lg:min-h-12 lg:shadow-none">
-            <Button variant="outline" size="icon" onClick={drawer.openDrawer} aria-label="Menüyü aç" className="size-8 lg:hidden">
-              <Menu />
-            </Button>
-            <p className="hidden min-w-0 items-baseline gap-2 truncate lg:flex">
-              <span className="text-xs font-semibold tracking-tight">{brand("OKUR ERP", "ERP")}</span>
-              <span className="truncate text-[11px] text-muted-foreground">Güvenli operasyon çalışma alanı</span>
-            </p>
+            <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+              <Button variant="outline" size="icon" onClick={drawer.openDrawer} aria-label="Menüyü aç" className="size-8 lg:hidden">
+                <Menu />
+              </Button>
+              {/* Her ekranda aynı yerde duran geri tuşu (sayfa içindeki eski geri bağlantılarının yerine). */}
+              <Suspense fallback={<span className="size-8 shrink-0 lg:size-9" />}><HeaderBackButton menuHrefs={menuHrefs} /></Suspense>
+              <p className="hidden min-w-0 items-baseline gap-2 truncate lg:flex">
+                <span className="text-xs font-semibold tracking-tight">{brand("OKUR ERP", "ERP")}</span>
+                <span className="truncate text-[11px] text-muted-foreground">Güvenli operasyon çalışma alanı</span>
+              </p>
+            </div>
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               {/* Sayfaya özel düğmeler (HeaderSlot) buraya yerleşir. */}
               <div id={HEADER_SLOT_ID} className="flex shrink-0 items-center gap-2 empty:hidden" />
@@ -181,6 +189,7 @@ export function CorporateShell({
           <main id="main-content" className="erp-workspace min-w-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[calc(4rem_+_env(safe-area-inset-top))] sm:p-6 sm:pt-[calc(4rem_+_env(safe-area-inset-top))] lg:p-8"><div key={pageKey} className="contents">{children}</div></main>
         </div>
       </div>
+      </CorporateShellContext.Provider>
     </RoleGuard>
   );
 }

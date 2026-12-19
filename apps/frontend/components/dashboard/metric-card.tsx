@@ -48,21 +48,20 @@ export function MetricCard({ label, value, description, icon: Icon, tone = "blue
 
   const content = (
     <>
-      <div className="relative z-10 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold tracking-tight text-muted-foreground">{label}</p>
-          {description && <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{description}</p>}
-        </div>
-        <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg border ${tones[tone]}`}>
-          <Icon className="size-4" strokeWidth={1.8} />
+      {/* Sade ve kısa kart (18.12.2026): başlık + ikon, altında sayı ve kısa açıklama. */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <p className="truncate text-xs font-semibold tracking-tight text-muted-foreground">{label}</p>
+        <span className={`flex size-7 shrink-0 items-center justify-center rounded-md border ${tones[tone]}`}>
+          <Icon className="size-3.5" strokeWidth={1.8} />
         </span>
       </div>
-      <p className="relative z-10 mt-auto pt-5 text-3xl font-bold tabular-nums tracking-tight text-foreground">{value}</p>
+      <p className="relative z-10 mt-1.5 text-2xl font-bold tabular-nums leading-none tracking-tight text-foreground sm:text-3xl">{value}</p>
+      {description && <p className="relative z-10 mt-1.5 text-[11px] leading-4 text-muted-foreground">{description}</p>}
       {href && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-primary transition-transform duration-300 group-hover:scale-x-100" />}
     </>
   );
 
-  const className = "erp-spotlight-card group flex h-full min-h-36 flex-col rounded-xl border bg-card p-4 text-card-foreground shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5";
+  const className = "erp-spotlight-card group flex h-full flex-col rounded-xl border bg-card p-3.5 text-card-foreground shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4";
 
   if (href) return <Link href={href} className="block h-full rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"><article ref={cardRef} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} className={className}>{content}</article></Link>;
 

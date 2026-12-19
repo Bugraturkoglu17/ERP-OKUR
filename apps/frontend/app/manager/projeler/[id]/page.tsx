@@ -16,7 +16,6 @@ import { formatServerDate, formatServerDateTime } from "@/lib/utils";
 import { MaterialPicker, MaterialTitle } from "@/components/retail-stock/material-picker";
 import { downloadMaterialTemplate, parseMaterialExcel } from "@/components/installation-projects/material-excel";
 import { SubcontractorAssignmentBox } from "@/components/subcontractors/subcontractor-assignment";
-import { BackLink } from "@/components/ui/back-link";
 // shadcn/ui (pilot): yalnız hafif bileşenler; mevcut components/ui dosyalarına dokunulmaz.
 import { Alert, AlertDescription } from "@/components/shadcn/alert";
 import { Badge } from "@/components/shadcn/badge";
@@ -621,7 +620,6 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <BackLink fallbackHref={inUserPanel ? "/user/proje-gorevleri" : "/manager/projeler"} fallbackLabel={inUserPanel ? "Proje Görevlerim" : "Projeler"} />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

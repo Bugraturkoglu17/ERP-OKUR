@@ -12,7 +12,7 @@ const input = "rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm o
 export const UNITS = ["Adet", "Takım", "Çift", "Paket", "Metre", "Kg"];
 
 /** Demirbaş listesi (D-0001…): düğme + açılır pencerede ekle, düzelt, pasife al, kullanılmamışsa sil. */
-export function ItemManager({ onChanged }: { onChanged?: () => void }) {
+export function ItemManager({ onChanged, iconOnMobile = false }: { onChanged?: () => void; iconOnMobile?: boolean }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AssetItem[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -65,9 +65,10 @@ export function ItemManager({ onChanged }: { onChanged?: () => void }) {
   return (
     <>
       <button type="button" onClick={() => openDialog(true)}
+        aria-label="Demirbaş listesi" title="Demirbaş listesi"
         className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50">
         <Package className="h-4 w-4 text-blue-600" />
-        Demirbaş listesi
+        <span className={iconOnMobile ? "hidden sm:inline" : undefined}>Demirbaş listesi</span>
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-blue-700">{items ? activeCount : "…"}</span>
       </button>
 
@@ -78,7 +79,8 @@ export function ItemManager({ onChanged }: { onChanged?: () => void }) {
               <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <Package className="h-4 w-4 text-blue-600" />Demirbaş listesi
               </DialogTitle>
-              <DialogDescription className="mt-1 text-xs text-slate-500">
+              {/* Açıklama ekranda gösterilmez (18.12.2026); yalnız ekran okuyucular için kalır. */}
+              <DialogDescription className="sr-only">
                 Çalışanlara zimmetlenen malzemeler (mont, alet vb.). Numara otomatik verilir (D-0001); depo stoğundan ayrıdır.
                 Pasife alınan demirbaş yeni zimmette seçilmez. Hiç zimmetlenmemiş kayıt silinebilir.
               </DialogDescription>

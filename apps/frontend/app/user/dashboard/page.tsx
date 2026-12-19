@@ -12,7 +12,6 @@ import { Button } from "@/components/shadcn/button";
 import { Card, CardHeader, CardTitle } from "@/components/shadcn/card";
 import { Separator } from "@/components/shadcn/separator";
 import { Skeleton } from "@/components/shadcn/skeleton";
-import DocumentQuickSearch from "@/components/dashboard/document-quick-search";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { useRefreshSignal } from "@/lib/refresh-signal";
 
@@ -59,14 +58,14 @@ function formatDate(value?: string) {
 
 function OrderList({ orders, emptyText }: { orders: WorkOrder[]; emptyText: string }) {
   if (orders.length === 0) {
-    return <p className="px-5 py-10 text-center text-sm text-muted-foreground">{emptyText}</p>;
+    return <p className="px-5 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>;
   }
 
   return (
     <ul className="divide-y">
       {orders.slice(0, 5).map(order => (
         <li key={order.id}>
-          <Link href={`/user/islerim/${order.id}`} className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-accent">
+          <Link href={`/user/islerim/${order.id}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-accent">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{orderTitle(order)}</p>
               {order.project_no && <p className="mt-0.5 text-xs text-muted-foreground">Mağaza kodu: {order.project_no}</p>}
@@ -83,7 +82,7 @@ function OrderList({ orders, emptyText }: { orders: WorkOrder[]; emptyText: stri
 function Section({ title, hint, action, children }: { title: string; hint: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="flex-row items-center justify-between space-y-0 px-5 py-4">
+      <CardHeader className="flex-row items-center justify-between space-y-0 px-5 py-3">
         <CardTitle className="text-sm">{title}<InfoHint text={hint} /></CardTitle>
         {action}
       </CardHeader>
@@ -123,14 +122,12 @@ export default function UserDashboardPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold tracking-tight">Genel Bakış<InfoHint text="Atanan işlerin güncel durumu ve son hareketleri" /></h1>
-
-      <DocumentQuickSearch />
 
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="İş emri özeti">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="İş emri özeti">
         {stats.map((stat) => <MetricCard key={stat.label} {...stat} value={loading ? "…" : stat.value} />)}
       </section>
 
@@ -150,11 +147,11 @@ export default function UserDashboardPage() {
 
       <Section title="Son hareketler" hint="İş emirlerindeki en son durum değişiklikleri" action={<History className="size-4 text-muted-foreground" />}>
         {!loading && recent.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-muted-foreground">Henüz hareket bulunmuyor.</p>
+          <p className="px-5 py-6 text-center text-sm text-muted-foreground">Henüz hareket bulunmuyor.</p>
         ) : (
           <ul className="divide-y">
             {recent.map(order => (
-              <li key={order.id} className="flex items-center gap-3 px-5 py-3.5">
+              <li key={order.id} className="flex items-center gap-3 px-5 py-3">
                 <span className={cn("size-2 shrink-0 rounded-full", COMPLETED_STATUSES.includes(order.status) ? "bg-emerald-500" : ACTIVE_STATUSES.includes(order.status) ? "bg-amber-500" : CANCELLED_STATUSES.includes(order.status) ? "bg-red-500" : "bg-blue-500")} />
                 <div className="min-w-0 flex-1">
                   <Link href={`/user/islerim/${order.id}`} className="block truncate text-sm font-medium hover:text-primary">{orderTitle(order)}</Link>

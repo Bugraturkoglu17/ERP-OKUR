@@ -285,19 +285,6 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
     } finally { setBusy(false); }
   }
 
-  async function importCatalog() {
-    if (busy) return;
-    setBusy(true); setError(""); setSuccess("");
-    try {
-      const result = await apiPost<{ added: number; existing: number }>("/retail-stock/catalog/import");
-      await loadAll();
-      await refreshStock(selectedDepotId);
-      setSuccess(`${result.added} kart eklendi. ${result.existing} kart zaten katalogdaydı.`);
-    } catch (err) {
-      setError(getRequestErrorMessage(err, "Malzeme kataloğu yüklenemedi."));
-    } finally { setBusy(false); }
-  }
-
   function confirmDelete(depot: Depot) {
     setError(""); setSuccess(""); setDeleteTarget(depot);
   }
@@ -336,7 +323,6 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
       </div>
       {manager && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => void importCatalog()}>Hazır malzeme listesini yükle</Button>
           <Button variant="outline" onClick={() => openAction("material")}><Plus data-icon="inline-start" />Malzeme ekle</Button>
           <Button variant="outline" onClick={() => openAction("vehicle")}><Truck data-icon="inline-start" />Araç ekle</Button>
         </div>

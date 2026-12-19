@@ -34,29 +34,26 @@ export default function ZimmetPage() {
   }, [people, query]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-950">
-            Zimmet
-            <InfoHint text="Çalışanlara teslim edilen demirbaşlar. Kişiye tıklayıp zimmet ekleyin, iade alın ve imza için zimmet belgesini yazdırın. Zimmet depo stoğundan düşmez." />
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <WorkerManager onChanged={() => setReload((n) => n + 1)} />
-          <ItemManager onChanged={() => setReload((n) => n + 1)} />
+    <div className="space-y-3">
+      {/* Başlık, arama ve "Hesapsız personel" / "Demirbaş listesi" tek satırda (18.12.2026). */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-950">
+          Zimmet
+          <InfoHint text="Çalışanlara teslim edilen demirbaşlar. Kişiye tıklayıp zimmet ekleyin, iade alın ve imza için zimmet belgesini yazdırın. Zimmet depo stoğundan düşmez." />
+        </h1>
+        {/* Telefonda başlığın altında tek satır: arama + yalnız ikonlu iki düğme. */}
+        <div className="flex w-full min-w-0 items-center justify-end gap-2 sm:w-auto sm:flex-1">
+          <label className="relative min-w-0 flex-1 sm:max-w-60">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Personel ara" aria-label="Personel ara"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500" />
+          </label>
+          <WorkerManager iconOnMobile onChanged={() => setReload((n) => n + 1)} />
+          <ItemManager iconOnMobile onChanged={() => setReload((n) => n + 1)} />
         </div>
       </div>
 
       <section className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-800">Personel</h2>
-          <label className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Personel ara" aria-label="Personel ara"
-              className="w-60 rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500" />
-          </label>
-        </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           {!people ? (

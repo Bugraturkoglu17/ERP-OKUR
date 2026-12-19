@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, Check, FileText, Loader2, Pencil, Plus, Printer, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { Check, FileText, Loader2, Pencil, Plus, Printer, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcn/dialog";
 import { ZimmetDocument, ZimmetPrintRoot, trDate, type ZimmetProfile, type ZimmetRow } from "@/components/assets/zimmet-document";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, getRequestErrorMessage } from "@/lib/api";
@@ -172,7 +171,6 @@ export default function ZimmetPersonPage() {
     <div className="space-y-3">
       <ZimmetPrintRoot {...docProps} />
 
-      <Link href="/manager/zimmet" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft className="h-4 w-4" />Zimmet</Link>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold text-slate-950">
