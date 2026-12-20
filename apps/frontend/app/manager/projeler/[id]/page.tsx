@@ -594,6 +594,7 @@ export default function ProjectDetailPage() {
 
   const active = project.status === "active";
   const editable = active && project.can_manage;
+  const { costs, billing } = project; // saha kullanıcısında null
   const selected = project.stages.find((s) => s.id === selectedId) ?? project.stages[0];
   const phases = phasesOf(project);
   const selectedPhase = phases.find((p) => p.code === selected.phase) ?? phases[0];
@@ -663,8 +664,11 @@ export default function ProjectDetailPage() {
             {[
               { label: "İlerleme", value: `${phasesDone}/${phases.length} aşama` },
               { label: "Hedef bitiş", value: project.target_date ? formatServerDate(project.target_date) : "—" },
-              { label: "Bütçe / teklif", value: project.budget ? `₺${money(project.budget)}` : "—" },
-              { label: "Maliyet (hedef / gerçekleşen)", value: `₺${money(project.costs.target.total)} / ₺${money(project.costs.actual.total)}` },
+              // Tutarlar yalnız yöneticiye gösterilir (sunucu da saha kullanıcısına göndermez).
+              ...(!costs ? [] : [
+                { label: "Bütçe / teklif", value: project.budget ? `₺${money(project.budget)}` : "—" },
+                { label: "Maliyet (hedef / gerçekleşen)", value: `₺${money(costs.target.total)} / ₺${money(costs.actual.total)}` },
+              ]),
               ...(project.material_cost === null ? [] : [
                 { label: "Malzeme maliyeti (alış)", value: `₺${money(project.material_cost)}` },
                 { label: "Malzeme satış tutarı", value: `₺${money(project.material_sale)}` },
@@ -728,16 +732,16 @@ export default function ProjectDetailPage() {
         } />
 
       {/* Teklif, hedeflenen maliyet ve tahmini kâr aynı aşamada: teklif maliyete bakılarak verilir. */}
-      {selected.code === "teklif" && (
+      {selected.code === "teklif" && costs && (
         <div className="grid gap-5 xl:grid-cols-2">
-          <TargetCostsCard projectId={project.id} costs={project.costs} canEnter={active} onChanged={refresh} onError={setError} />
-          <BudgetCard projectId={project.id} budget={project.budget} targetTotal={project.costs.target.total} editable={editable} onChanged={refresh} onError={setError} />
+          <TargetCostsCard projectId={project.id} costs={costs} canEnter={editable} onChanged={refresh} onError={setError} />
+          <BudgetCard projectId={project.id} budget={project.budget} targetTotal={costs.target.total} editable={editable} onChanged={refresh} onError={setError} />
         </div>
       )}
 
       {/* Müşterinin onayladığı satış fiyatı ve KDV; teklif tutarıyla dolu gelir, beklenen kâr gösterilir. */}
-      {selected.code === "onay" && <SalePriceCard projectId={project.id} billing={project.billing} budget={project.budget}
-        targetTotal={project.costs.target.total} editable={project.can_manage && project.status !== "cancelled"}
+      {selected.code === "onay" && costs && billing && <SalePriceCard projectId={project.id} billing={billing} budget={project.budget}
+        targetTotal={costs.target.total} editable={project.can_manage && project.status !== "cancelled"}
         locked={selected.status === "completed"} onChanged={refresh} onError={setError} />}
 
       {/* Üretim adımı: üretim no ve malzeme listesi (kapanışta ana depodan düşer). */}
@@ -745,11 +749,11 @@ export default function ProjectDetailPage() {
       {selected.code === "uretim" && <MaterialsCard project={project} catalog={catalog} editable={editable} onChanged={refresh} onError={setError} />}
 
       {/* Kapanış maliyet ağırlıklıdır: önce hedef ↔ gerçekleşen maliyet, sonra gerçek kâr ve fatura. */}
-      {selected.code === "kapanis" && <CostsCard projectId={project.id} costs={project.costs} canEnter={active} onChanged={refresh} onError={setError} />}
+      {selected.code === "kapanis" && costs && <CostsCard projectId={project.id} costs={costs} canEnter={editable} onChanged={refresh} onError={setError} />}
 
-      {selected.code === "kapanis" && <RealProfitCard billing={project.billing} actualTotal={project.costs.actual.total} />}
+      {selected.code === "kapanis" && costs && billing && <RealProfitCard billing={billing} actualTotal={costs.actual.total} />}
 
-      {selected.code === "kapanis" && <BillingCard projectId={project.id} billing={project.billing} store={project.store}
+      {selected.code === "kapanis" && billing && <BillingCard projectId={project.id} billing={billing} store={project.store}
         storeHref={project.store ? `${inUserPanel ? "/user" : "/manager"}/magaza-karti/${project.store.id}` : null}
         editable={project.can_manage && project.status !== "cancelled"} onChanged={refresh} onError={setError} />}
       </>)}
@@ -1063,7 +1067,7 @@ function MembersDialog({ project, users, onClose, onChanged }: {
   }
 
   return (
-    <ModalShell title="Projeye atananlar" description="Atanan herkes projenin tüm aşamalarını ve maliyetlerini görür." busy={busy} onClose={onClose} className="sm:max-w-xl"
+    <ModalShell title="Projeye atananlar" description="Atanan herkes projenin tüm aşamalarını görür; tutarları yalnızca yönetici görür." busy={busy} onClose={onClose} className="sm:max-w-xl"
       footer={<>
         <span className={`mr-auto self-center ${TXT.meta}`}>{count} kişi seçili</span>
         <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Vazgeç</Button>

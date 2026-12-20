@@ -75,7 +75,7 @@ export function MembersCard({ projectId, members, users, managerId, editable, on
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div className="flex items-center gap-2.5">
           <Users className="h-4 w-4 text-muted-foreground" />
-          <div><h2 className="text-sm font-semibold text-foreground">Projeye atananlar<InfoHint text="Atanan herkes projenin tüm aşamalarını ve maliyetlerini görür. Proje sorumlusu otomatik olarak atanır." /></h2></div>
+          <div><h2 className="text-sm font-semibold text-foreground">Projeye atananlar<InfoHint text="Atanan herkes projenin tüm aşamalarını görür; tutarları yalnızca yönetici görür. Proje sorumlusu otomatik olarak atanır." /></h2></div>
         </div>
         {editable && !editing && <button type="button" onClick={start} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent">Kişileri düzenle</button>}
       </div>

@@ -60,6 +60,8 @@ export default function NewProjectPage() {
   }));
   const [storeFormOpen, setStoreFormOpen] = useState(false);
   const [users, setUsers] = useState<UserRow[]>([]);
+  // Proje sorumlusu yalnızca yönetici/admin olabilir (sunucu da denetler); kullanıcılar projeye atanabilir.
+  const managers = users.filter((u) => ["manager", "admin"].includes(u.default_role ?? "") || u.default_role?.includes("platform_admin"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -152,7 +154,7 @@ export default function NewProjectPage() {
                   <SelectContent>
                     <SelectGroup>
                       <SelectItem value={ME}>Ben</SelectItem>
-                      {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.full_name || u.email}</SelectItem>)}
+                      {managers.map((u) => <SelectItem key={u.id} value={u.id}>{u.full_name || u.email}</SelectItem>)}
                     </SelectGroup>
                   </SelectContent>
                 </Select>
@@ -169,7 +171,7 @@ export default function NewProjectPage() {
 
             <Field>
               <FieldLabel>Projeye atanacak kişiler <span className="font-normal text-muted-foreground">(isteğe bağlı, birden çok seçilebilir)</span></FieldLabel>
-              <FieldDescription>Atanan herkes projenin tüm aşamalarını ve maliyetlerini görür. Proje sorumlusu otomatik olarak atanır. Sonradan değiştirilebilir.</FieldDescription>
+              <FieldDescription>Atanan herkes projenin tüm aşamalarını görür; tutarları yalnızca yönetici görür. Proje sorumlusu otomatik olarak atanır. Sonradan değiştirilebilir.</FieldDescription>
               <MemberChecklist users={users} selected={memberIds} lockedId={managerId || null} onToggle={toggleMember} />
             </Field>
 

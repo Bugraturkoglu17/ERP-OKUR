@@ -106,10 +106,12 @@ export type LinkableWorkOrder = {
 export type ProjectDetail = {
   id: string; name: string; description: string | null; status: ProjectStatus;
   project_type: ProjectType; project_type_label: string;
-  can_manage: boolean; members: ProjectMember[]; production_numbers: ProductionNumber[]; costs: ProjectCosts;
+  can_manage: boolean; members: ProjectMember[]; production_numbers: ProductionNumber[];
+  /** Tutarlar (costs, billing, budget) yalnız yöneticiye gelir; saha kullanıcısında null. */
+  costs: ProjectCosts | null;
   /** Adres ve iletişim bilgileri mağaza kartından gelir. */
   store: { id: string; name: string; no: string | null; address: string | null; city: string | null; region: string | null; phones: string[] } | null;
-  billing: ProjectBilling;
+  billing: ProjectBilling | null;
   depot_id: string; manager_user_id: string | null; manager_name: string | null;
   start_date: string | null; target_date: string | null; budget: string | null;
   created_at: string; completed_at: string | null;

@@ -59,6 +59,8 @@ DOC_TYPES = {
     "diger": "Diğer",
 }
 INVOICE_DOC = "fatura"  # Proje kapandıktan sonra da yüklenebilen tek belge türü.
+# Firmanın idari belgeleri (içinde tutar olur): saha kullanıcısı ne görür ne yükler.
+MONEY_DOCS = {"teklif", "sozlesme", INVOICE_DOC}
 DEFAULT_VAT_RATE = Decimal("20")
 INVOICE_PARTY_FIELDS = ("invoice_title", "invoice_tax_office", "invoice_tax_no", "invoice_address")
 
@@ -148,6 +150,26 @@ def _active_in_tenant(person: Optional[User], tenant_id: UUID) -> bool:
     if not person or not person.is_active:
         return False
     return person.tenant_id == tenant_id or (person.tenant_id is None and is_platform_admin(person))
+
+
+def _visible_documents(docs, user: User) -> list:
+    """Yönetici tüm belgeleri; saha kullanıcısı tutar içerenler (teklif, sözleşme, fatura) dışındakileri görür."""
+    if _is_manager(user):
+        return list(docs)
+    return [d for d in docs if d.doc_type not in MONEY_DOCS]
+
+
+def _doc_types(user: User) -> dict[str, str]:
+    """Kişinin yükleyebileceği belge türleri."""
+    return {k: v for k, v in DOC_TYPES.items() if _is_manager(user) or k not in MONEY_DOCS}
+
+
+def _require_project_manager(person: Optional[User], tenant_id: UUID) -> None:
+    """Proje sorumlusu firmada aktif bir yönetici veya admin olmalıdır; saha kullanıcısı ve muhasebe olamaz."""
+    if not _active_in_tenant(person, tenant_id):
+        raise HTTPException(400, "Proje sorumlusu bu firmada aktif bir kullanıcı olmalıdır.")
+    if not _is_manager(person):
+        raise HTTPException(400, "Proje sorumlusu yalnızca yönetici olabilir.")
 
 
 def _require_manager(user: User) -> None:
@@ -1053,7 +1075,7 @@ async def stage_task(stage_id: UUID, db: AsyncSession = Depends(get_db), user: U
     materials = await _material_status(db, project)
     work_orders = await _work_orders(db, project.id)
     documents = []
-    for d in docs:
+    for d in _visible_documents(docs, user):
         try:
             url = await storage.generate_presigned_url(d.file_key, download_name=d.file_name)
         except IOError:
@@ -1077,7 +1099,7 @@ async def stage_task(stage_id: UUID, db: AsyncSession = Depends(get_db), user: U
             "requirements": await _requirements(db, project, stage, list(checklist), {d.doc_type for d in docs}, materials, work_orders),
         },
         "stages": [{"order": s.stage_order, "name": s.name, "status": s.status} for s in stages],
-        "documents": documents, "doc_types": DOC_TYPES,
+        "documents": documents, "doc_types": _doc_types(user),
         # Saha kullanıcısı fiyat görmez: malzeme listesi birim fiyatsız döner.
         "materials": [{k: v for k, v in row.items() if k not in ("unit_price", "purchase_price")} for row in materials],
         "work_orders": [{"id": wo.id, "title": wo.title, "status": _status_value(wo.status),
@@ -1113,7 +1135,7 @@ async def store_project_documents(store_id: UUID, db: AsyncSession = Depends(get
     """Mağaza kartı için: mağazanın projelerine eklenen belgeler, projeye göre gruplu (salt okunur).
 
     Görünürlük proje listesiyle aynıdır: yönetici firmadaki tüm projeleri, saha kullanıcısı
-    yalnızca atandığı projeleri görür. Belgeler kopyalanmaz; silme/değiştirme proje içinden yapılır.
+    yalnızca atandığı projeleri (tutar içeren belgeler hariç) görür. Belgeler kopyalanmaz; silme/değiştirme proje içinden yapılır.
     """
     if _is_manager(user):
         tenant_id = await _tenant_id(db, user)
@@ -1134,7 +1156,7 @@ async def store_project_documents(store_id: UUID, db: AsyncSession = Depends(get
     stage_names = dict((await db.execute(select(InstallationProjectStage.id, InstallationProjectStage.name).where(
         InstallationProjectStage.project_id.in_(ids)))).all())
     by_project: dict[UUID, list[dict]] = {}
-    for d in docs:
+    for d in _visible_documents(docs, user):
         try:
             url = await storage.generate_presigned_url(d.file_key, download_name=d.file_name)
         except IOError:
@@ -1160,8 +1182,7 @@ async def create_project(body: ProjectCreate, db: AsyncSession = Depends(get_db)
         raise HTTPException(404, "Mağaza / yer bulunamadı.")
     if body.manager_user_id:
         manager = await db.get(User, body.manager_user_id)
-        if not _active_in_tenant(manager, tenant_id):
-            raise HTTPException(400, "Proje sorumlusu bu firmada aktif bir kullanıcı olmalıdır.")
+        _require_project_manager(manager, tenant_id)
     if body.project_type not in PROJECT_TYPES:
         raise HTTPException(400, "Proje türü Mağaza, Soğuk oda veya Soğutma olmalıdır.")
     # Projenin deposu yoktur (27.11.2026): iş emri malzemesi cep depodan, proje listesi kapanışta ana depodan düşer.
@@ -1232,7 +1253,7 @@ async def get_project(project_id: UUID, db: AsyncSession = Depends(get_db), user
             "phase": _phase_of(stage.code), "phase_name": PHASE_NAMES[_phase_of(stage.code)],
         })
     documents = []
-    for d in docs:
+    for d in _visible_documents(docs, user):
         try:
             url = await storage.generate_presigned_url(d.file_key, download_name=d.file_name)
         except IOError:
@@ -1255,7 +1276,7 @@ async def get_project(project_id: UUID, db: AsyncSession = Depends(get_db), user
                         .get(project.id, {"x": Decimal("0")}).values(), Decimal("0"))
     missing_purchase = await _missing_purchase_prices(db, project.id)
     if not manager:
-        # Saha kullanıcısı fiyat görmez (maliyet kalemlerini görür).
+        # Saha kullanıcısı projede hiçbir tutar görmez: fiyat, maliyet, teklif, satış ve fatura gönderilmez.
         materials = [{**row, "unit_price": None, "purchase_price": None} for row in materials]
         planned_cost = used_cost = planned_sale = used_sale = material_sale = material_cost = None
         missing_purchase = []
@@ -1267,14 +1288,14 @@ async def get_project(project_id: UUID, db: AsyncSession = Depends(get_db), user
         "can_manage": manager,
         "members": await _members(db, project.id),
         "production_numbers": await _production_numbers(db, project.id),
-        "costs": await _costs(db, project.id),
+        "costs": await _costs(db, project.id) if manager else None,
         "store": _store_card(store, await db.get(Region, store.region_id) if store else None),
-        "billing": await _billing(db, project, store),
+        "billing": await _billing(db, project, store) if manager else None,
         "depot_id": project.depot_id, "manager_user_id": project.manager_user_id,
         "manager_name": names.get(project.manager_user_id),
         "start_date": _iso(project.start_date), "target_date": _iso(project.target_date),
-        "budget": project.budget, "created_at": _iso(project.created_at), "completed_at": _iso(project.completed_at),
-        "stages": stage_rows, "documents": documents, "doc_types": DOC_TYPES,
+        "budget": project.budget if manager else None, "created_at": _iso(project.created_at), "completed_at": _iso(project.completed_at),
+        "stages": stage_rows, "documents": documents, "doc_types": _doc_types(user),
         "phases": [{"code": code, "name": name} for code, name in PHASES],
         "materials": materials, "planned_cost": planned_cost, "used_cost": used_cost,
         "planned_sale": planned_sale, "used_sale": used_sale,
@@ -1357,8 +1378,7 @@ async def update_project(project_id: UUID, body: ProjectUpdate, db: AsyncSession
         project.status = "cancelled"
     if "manager_user_id" in updates and updates["manager_user_id"]:
         manager = await db.get(User, updates["manager_user_id"])
-        if not _active_in_tenant(manager, project.tenant_id):
-            raise HTTPException(400, "Proje sorumlusu bu firmada aktif bir kullanıcı olmalıdır.")
+        _require_project_manager(manager, project.tenant_id)
         project.manager_user_id = manager.id
         # Yeni proje sorumlusu projeye otomatik atanır (önceki sorumlu atanmış olarak kalır).
         if not await _is_member(db, project.id, manager.id):
@@ -1661,8 +1681,8 @@ async def delete_production_number(number_id: UUID, db: AsyncSession = Depends(g
 @router.put("/{project_id}/costs")
 async def save_costs(project_id: UUID, body: CostsSave, db: AsyncSession = Depends(get_db),
                      user: User = Depends(get_current_user)) -> dict:
-    """Hedeflenen veya gerçekleşen maliyet kalemlerini kaydeder. Yönetici ve projeye atananlar girebilir."""
-    project, _manager = await _project_view(db, user, project_id)
+    """Hedeflenen veya gerçekleşen maliyet kalemlerini kaydeder. Yalnızca yönetici girer."""
+    project = await _project(db, user, project_id)
     _require_active(project)
     if body.kind not in COST_KINDS:
         raise HTTPException(400, "Maliyet türü hedeflenen veya gerçekleşen olmalıdır.")
@@ -1709,6 +1729,8 @@ async def upload_document(
         _require_active(project)
     if doc_type not in DOC_TYPES:
         raise HTTPException(400, "Geçersiz belge türü.")
+    if doc_type not in _doc_types(user):
+        raise HTTPException(403, "Teklif, sözleşme ve fatura belgelerini yalnızca yönetici yükleyebilir.")
     name = file.filename or "dosya"
     extension = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
     if extension not in ALLOWED_EXTENSIONS:

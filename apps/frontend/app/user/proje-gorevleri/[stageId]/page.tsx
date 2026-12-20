@@ -52,7 +52,9 @@ export default function ProjectTaskPage() {
     const data = await getStageTask(stageId);
     setTask(data);
     setNote(data.stage.note ?? "");
-    setDocType((current) => (current === "diger" ? SUGGESTED_DOC[data.stage.code] ?? "fotograf" : current));
+    // Teklif/sözleşme türleri saha kullanıcısına gelmez: önerilen tür listede yoksa fotoğraf seçilir.
+    const suggested = SUGGESTED_DOC[data.stage.code];
+    setDocType((current) => (current === "diger" ? (suggested in data.doc_types ? suggested : "fotograf") : current));
   }, [stageId]);
 
   const refreshSignal = useRefreshSignal();
