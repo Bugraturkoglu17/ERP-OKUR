@@ -122,7 +122,8 @@ def _seed_catalog(cursor, tenant_id, catalog: list[dict], source: str) -> str:
            VALUES %s
            ON CONFLICT (tenant_id, sku) DO UPDATE SET
                name = EXCLUDED.name, category = EXCLUDED.category, unit = EXCLUDED.unit,
-               brand = EXCLUDED.brand, spec = EXCLUDED.spec, unit_price = EXCLUDED.unit_price, is_active = true""",
+               brand = EXCLUDED.brand, spec = EXCLUDED.spec, unit_price = EXCLUDED.unit_price,
+               unit_currency = 'EUR', is_active = true""",
         [(str(uuid4()), str(tenant_id), item["sku"], item["name"], item["category"], item["unit"], item["brand"], item["spec"],
           item["unit_price"], 0, True) for item in catalog],
         template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())", page_size=200,

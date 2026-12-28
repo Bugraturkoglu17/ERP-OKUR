@@ -67,6 +67,11 @@ export function ProjectStatsBlock({ stats }: { stats: ProjectStats }) {
         <Link href="/manager/projeler" className="text-xs font-semibold text-blue-700 hover:text-blue-800">Projeleri aç</Link>
       </div>
 
+      {money.missing_rate > 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <b>{fmt(money.missing_rate)} projede döviz kuru girilmemiş</b>; gerçekleşen maliyet ve kâr toplamlarına katılmadı. Kuru projenin sayfasından yazabilirsiniz.
+        </p>
+      )}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6" aria-label="Proje özeti">
         {tiles.map(({ label, value, format, sub, icon: Icon, tone }, i) => (
           <div key={label} className="stat-reveal stat-lift flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3" style={delay(260 + i * 60)}>
@@ -171,10 +176,10 @@ export function ProjectStatsBlock({ stats }: { stats: ProjectStats }) {
                     <td className="px-3 py-2 text-right tabular-nums text-slate-700">{amount(project.budget)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-700">{amount(project.sale)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-700">{amount(project.target)}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums ${over ? "font-semibold text-red-600" : "text-slate-900"}`}>{amount(project.actual)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${over ? "font-semibold text-red-600" : "text-slate-900"}`}>{project.missing_rate ? <span className="text-xs font-semibold text-amber-700">Kur girin</span> : amount(project.actual)}</td>
                     <td className={`px-3 py-2 text-right tabular-nums font-semibold ${project.profit !== null && project.profit < 0 ? "text-red-600" : "text-emerald-700"}`}>{amount(project.profit)}</td>
                     <td className="px-4 py-2">
-                      {project.usage_pct === null ? <span className="text-xs text-slate-400">{project.target === null ? "Hedef girilmedi" : "Harcama girilmedi"}</span> : (
+                      {project.usage_pct === null ? <span className="text-xs text-slate-400">{project.target === null ? "Hedef girilmedi" : project.missing_rate ? "Kur girilmedi" : "Harcama girilmedi"}</span> : (
                         <div className="flex items-center gap-2">
                           <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100"><div className={`stat-grow-x h-full rounded-full ${over ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(project.usage_pct, 100)}%` }} /></div>
                           <span className={`text-xs tabular-nums ${over ? "font-semibold text-red-600" : "text-slate-600"}`}>%<CountUp value={project.usage_pct} /></span>

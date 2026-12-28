@@ -2,30 +2,36 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Check, History, Loader2, Pencil, ReceiptText, RotateCcw, X } from "lucide-react";
-import { apiGet, apiPatch, getRequestErrorMessage } from "@/lib/api";
+import { apiGet, apiPatch, apiPut, getRequestErrorMessage } from "@/lib/api";
+import { CURRENCY_NAME, CURRENCY_SYMBOL, MISSING_RATE_TEXT, priceForInput, priceText, type Currency, type ForeignCurrency, type Rates } from "@/lib/currency";
+import { CurrencySelect } from "@/components/ui/currency-select";
+import { RateBar } from "@/components/ui/rate-bar";
 import { formatServerDateTime } from "@/lib/utils";
 import { formatDateTime } from "@/components/work-order/completion-panel";
 
 type Field = "purchase" | "sale";
 type Line = {
   id: string; sku: string; name: string; unit: string; quantity: string; status: "planned" | "issued"; issued_at: string | null; fixed: boolean;
-  purchase_price: string | null; purchase_catalog: string | null; purchase_manual: boolean; purchase_total: string | null;
-  sale_price: string | null; sale_catalog: string | null; sale_manual: boolean; sale_total: string | null;
-  profit: string;
+  /** Birim fiyatlar kendi para biriminde; toplamlar ve kâr TL (kur yazılmamışsa null). */
+  purchase_price: string | null; purchase_currency: Currency; purchase_catalog: string | null; purchase_catalog_currency: Currency; purchase_manual: boolean; purchase_total: string | null;
+  sale_price: string | null; sale_currency: Currency; sale_catalog: string | null; sale_catalog_currency: Currency; sale_manual: boolean; sale_total: string | null;
+  profit: string | null;
 };
-type Change = { material_name: string; field: Field; old_price: string | null; new_price: string | null; reverted: boolean; changed_by_name: string | null; changed_at: string };
+type Change = { material_name: string; field: Field; old_price: string | null; old_currency: Currency | null; new_price: string | null; new_currency: Currency | null; reverted: boolean; changed_by_name: string | null; changed_at: string };
 export type MaterialPriceView = View;
 type View = {
   lines: Line[];
-  totals: { purchase: string; sale: string; profit: string; margin_pct: number | null };
+  totals: { purchase: string | null; sale: string | null; profit: string | null; margin_pct: number | null };
   missing: { purchase: number; sale: number };
+  rates: Rates & { project_id: string | null; project_name: string | null };
+  rate_currencies: ForeignCurrency[];
+  missing_rates: ForeignCurrency[];
   history: Change[];
 };
 
 const LABEL: Record<Field, string> = { purchase: "Alış", sale: "Satış" };
-const unitPrice = (v: string | null) => (v === null ? "—" : Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 4 }));
-const money = (v: string | number | null) =>
-  v === null ? "—" : Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (v: string) =>
+  `${Number(v) < 0 ? "-" : ""}₺${Math.abs(Number(v)).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const qty = (v: string) => Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 3 });
 /** "1.250,50" / "27,183" / "750.5" → sayı; en fazla 4 ondalık. */
 const parsePrice = (v: string) => {
@@ -44,7 +50,7 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
   workOrderId: string; refreshKey: string; depotLabel?: string; data?: View; readOnly?: boolean;
 }) {
   const [view, setView] = useState<View | null>(data ?? null);
-  const [editing, setEditing] = useState<{ lineId: string; field: Field; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ lineId: string; field: Field; value: string; currency: Currency } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -61,11 +67,11 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
   }
   if (!view.lines.length) return null;
 
-  async function save(lineId: string, field: Field, value: number | null) {
+  async function save(lineId: string, field: Field, value: number | null, currency?: Currency) {
     setBusy(true);
     setMessage(null);
     try {
-      setView(await apiPatch<View>(`/work-orders/${workOrderId}/material-prices/${lineId}`, { [`${field}_price`]: value }));
+      setView(await apiPatch<View>(`/work-orders/${workOrderId}/material-prices/${lineId}`, { [`${field}_price`]: value, ...(currency && { [`${field}_currency`]: currency }) }));
       setEditing(null);
       setMessage({ ok: true, text: value === null ? "Katalog fiyatına dönüldü." : "Bu iş emrine özel fiyat kaydedildi; malzeme kartı değişmedi." });
     } catch (error) {
@@ -79,14 +85,16 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
     const price = line[`${field}_price`];
     const catalog = line[`${field}_catalog`];
     const manual = line[`${field}_manual`];
+    const currency = line[`${field}_currency`];
+    const catalogText = priceText(catalog, line[`${field}_catalog_currency`]);
     if (readOnly) {
       return (
         <div className="text-right">
-          <span className="tabular-nums text-foreground">{price === null ? <span className="text-amber-700">girilmemiş</span> : unitPrice(price)}</span>
+          <span className="tabular-nums text-foreground">{price === null ? <span className="text-amber-700">girilmemiş</span> : priceText(price, currency)}</span>
           {manual && (
             <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-violet-700">
               <span className="rounded bg-violet-100 px-1 font-semibold">Özel fiyat</span>
-              <span className="text-muted-foreground">Katalog: {unitPrice(catalog)}</span>
+              <span className="text-muted-foreground">Katalog: {catalogText}</span>
             </p>
           )}
         </div>
@@ -99,11 +107,13 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
           <input autoFocus value={editing.value} inputMode="decimal" aria-label={`${line.name} ${LABEL[field].toLowerCase()} fiyatı`}
             onChange={(e) => setEditing({ ...editing, value: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !Number.isNaN(parsed)) { e.preventDefault(); void save(line.id, field, parsed); }
+              if (e.key === "Enter" && !Number.isNaN(parsed)) { e.preventDefault(); void save(line.id, field, parsed, editing.currency); }
               if (e.key === "Escape") setEditing(null);
             }}
             className={`w-24 rounded-md border bg-card px-2 py-1 text-right text-xs tabular-nums outline-none focus:border-primary ${editing.value && Number.isNaN(parsed) ? "border-red-400" : "border-border"}`} />
-          <button type="button" disabled={busy || Number.isNaN(parsed)} onClick={() => void save(line.id, field, parsed)} aria-label="Kaydet"
+          <CurrencySelect value={editing.currency} disabled={busy} label={`${line.name} ${LABEL[field].toLowerCase()} fiyatı para birimi`}
+            onChange={(next) => setEditing({ ...editing, currency: next })} className="h-[26px] rounded-md border text-xs" />
+          <button type="button" disabled={busy || Number.isNaN(parsed)} onClick={() => void save(line.id, field, parsed, editing.currency)} aria-label="Kaydet"
             className="rounded-md p-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}</button>
           <button type="button" onClick={() => setEditing(null)} aria-label="Vazgeç" className="rounded-md p-1 text-muted-foreground hover:bg-accent"><X className="h-3.5 w-3.5" /></button>
         </div>
@@ -111,15 +121,15 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
     }
     return (
       <div className="text-right">
-        <button type="button" onClick={() => { setEditing({ lineId: line.id, field, value: price === null ? "" : unitPrice(price) }); setMessage(null); }}
+        <button type="button" onClick={() => { setEditing({ lineId: line.id, field, value: priceForInput(price), currency }); setMessage(null); }}
           className="group inline-flex items-center gap-1 tabular-nums text-foreground hover:text-primary">
-          {price === null ? <span className="text-amber-700">girilmemiş</span> : unitPrice(price)}
+          {price === null ? <span className="text-amber-700">girilmemiş</span> : priceText(price, currency)}
           <Pencil className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100" />
         </button>
         {manual && (
           <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-violet-700">
             <span className="rounded bg-violet-100 px-1 font-semibold">Özel fiyat</span>
-            <span className="text-muted-foreground">Katalog: {unitPrice(catalog)}</span>
+            <span className="text-muted-foreground">Katalog: {catalogText}</span>
             <button type="button" disabled={busy} onClick={() => void save(line.id, field, null)} title="Katalog fiyatına dön" aria-label="Katalog fiyatına dön"
               className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"><RotateCcw className="h-3 w-3" /></button>
           </p>
@@ -128,7 +138,11 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
     );
   }
 
-  const { totals, missing } = view;
+  const { totals, missing, rates, missing_rates: missingRates } = view;
+  // Kur yazılmadan TL toplam bilinmez: 0 ya da yabancı para tutarı yerine uyarı gösterilir.
+  const total = (value: string | null) => (value === null
+    ? <span className="font-semibold text-amber-700">{readOnly ? "Kur bekleniyor" : MISSING_RATE_TEXT}</span> : money(value));
+  const lineTotal = (price: string | null, value: string | null) => (price === null ? "—" : total(value));
   const profitTone = Number(totals.profit) < 0 ? "text-red-600" : "text-emerald-700";
   return (
     <section className="rounded-xl border-2 border-violet-200 bg-violet-50/30 p-3 sm:p-4">
@@ -138,7 +152,10 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
           <h3 className="text-sm font-bold text-foreground">Malzeme Fiyatları</h3>
           <span className="text-xs text-muted-foreground">Yönetici ve muhasebe görür</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <RateBar currencies={view.rate_currencies} rates={rates} label={rates.project_id ? "Proje kuru" : "Kur"}
+            onSave={readOnly || rates.project_id ? undefined
+              : async (patch) => { setView(await apiPut<View>(`/work-orders/${workOrderId}/rates`, patch)); setMessage(null); }} />
           <span className="text-[11px] text-muted-foreground">
             {view.lines.some((l) => l.fixed) ? "Fiyatlar iş tamamlanınca sabitlendi" : "İş tamamlanınca fiyatlar sabitlenir"}
           </span>
@@ -168,19 +185,19 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
                 <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{qty(line.quantity)} {line.unit}</td>
                 <td className="whitespace-nowrap px-2 py-2">{priceCell(line, "purchase")}</td>
                 <td className="whitespace-nowrap px-2 py-2">{priceCell(line, "sale")}</td>
-                <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{money(line.purchase_total)}</td>
-                <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{money(line.sale_total)}</td>
-                <td className={`whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums ${Number(line.profit) < 0 ? "text-red-600" : "text-emerald-700"}`}>{money(line.profit)}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{lineTotal(line.purchase_price, line.purchase_total)}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{lineTotal(line.sale_price, line.sale_total)}</td>
+                <td className={`whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums ${Number(line.profit) < 0 ? "text-red-600" : "text-emerald-700"}`}>{total(line.profit)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot className="border-t-2 border-border bg-muted/30 font-bold">
             <tr>
               <td className="px-2 py-2.5" colSpan={4}>Toplam</td>
-              <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{money(totals.purchase)}</td>
-              <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{money(totals.sale)}</td>
+              <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{total(totals.purchase)}</td>
+              <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{total(totals.sale)}</td>
               <td className={`whitespace-nowrap px-2 py-2.5 text-right tabular-nums ${profitTone}`}>
-                {money(totals.profit)}{totals.margin_pct !== null && <span className="ml-1 text-[11px] font-semibold">(%{totals.margin_pct.toLocaleString("tr-TR")})</span>}
+                {total(totals.profit)}{totals.margin_pct !== null && <span className="ml-1 text-[11px] font-semibold">(%{totals.margin_pct.toLocaleString("tr-TR")})</span>}
               </td>
             </tr>
           </tfoot>
@@ -188,12 +205,18 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
       </div>
 
       <dl className="mt-2 grid grid-cols-3 gap-2 rounded-xl border border-violet-200 bg-card px-3 py-2 text-xs">
-        <div><dt className="text-[11px] text-muted-foreground">Toplam alış</dt><dd className="font-bold tabular-nums text-foreground">{money(totals.purchase)}</dd></div>
-        <div><dt className="text-[11px] text-muted-foreground">Toplam satış (fatura)</dt><dd className="font-bold tabular-nums text-foreground">{money(totals.sale)}</dd></div>
+        <div><dt className="text-[11px] text-muted-foreground">Toplam alış</dt><dd className="font-bold tabular-nums text-foreground">{total(totals.purchase)}</dd></div>
+        <div><dt className="text-[11px] text-muted-foreground">Toplam satış (fatura)</dt><dd className="font-bold tabular-nums text-foreground">{total(totals.sale)}</dd></div>
         <div><dt className="text-[11px] text-muted-foreground">{Number(totals.profit) < 0 ? "Zarar" : "Kâr"}</dt>
-          <dd className={`font-bold tabular-nums ${profitTone}`}>{money(totals.profit)}{totals.margin_pct !== null && <span className="ml-1 text-[11px] font-semibold">(%{totals.margin_pct.toLocaleString("tr-TR")})</span>}</dd></div>
+          <dd className={`font-bold tabular-nums ${profitTone}`}>{total(totals.profit)}{totals.margin_pct !== null && <span className="ml-1 text-[11px] font-semibold">(%{totals.margin_pct.toLocaleString("tr-TR")})</span>}</dd></div>
       </dl>
 
+      {missingRates.length > 0 && !readOnly && (
+        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-2 text-xs text-amber-900">
+          Bu işte {missingRates.map((code) => `${CURRENCY_NAME[code].toLocaleLowerCase("tr-TR")} (${CURRENCY_SYMBOL[code]})`).join(" ve ")} fiyatlı malzeme var; TL toplam için{" "}
+          {rates.project_id ? `kuru "${rates.project_name}" projesinin sayfasında, sağ üstteki kur satırına yazın.` : "kuru yukarıya yazın."}
+        </p>
+      )}
       {(missing.purchase > 0 || missing.sale > 0) && (
         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-2 text-xs text-amber-900">
           {[missing.purchase > 0 && `${missing.purchase} malzemenin alış fiyatı`, missing.sale > 0 && `${missing.sale} malzemenin satış fiyatı`].filter(Boolean).join(", ")} girilmemiş; toplamda 0 sayıldı.
@@ -212,7 +235,7 @@ export function MaterialPriceCard({ workOrderId, refreshKey, depotLabel, data, r
               {view.history.map((h, i) => (
                 <li key={i}>
                   {formatServerDateTime(h.changed_at)} · {h.changed_by_name ?? "—"}: <b className="text-foreground">{h.material_name}</b>{" "}
-                  {LABEL[h.field].toLowerCase()} fiyatı {unitPrice(h.old_price)} → {unitPrice(h.new_price)}{h.reverted && " (katalog fiyatına dönüldü)"}
+                  {LABEL[h.field].toLowerCase()} fiyatı {priceText(h.old_price, h.old_currency)} → {priceText(h.new_price, h.new_currency)}{h.reverted && " (katalog fiyatına dönüldü)"}
                 </li>
               ))}
             </ul>

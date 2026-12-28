@@ -174,7 +174,9 @@ export default function AccountingWorkOrdersPage() {
                 <div className="ml-auto flex shrink-0 items-center gap-3">
                   <div className="text-right">
                     <p className="text-[11px] text-muted-foreground">Malzeme satış</p>
-                    <p className="text-sm font-bold tabular-nums">{formatTl(order.sale_total)}</p>
+                    {order.sale_total === null
+                      ? <p className="text-sm font-semibold text-amber-700" title="Yönetici döviz kurunu girince TL tutar görünür.">Kur bekleniyor</p>
+                      : <p className="text-sm font-bold tabular-nums">{formatTl(order.sale_total)}</p>}
                     {order.material_count_unpriced > 0 && <p className="text-[10px] text-amber-700">{order.material_count_unpriced} malzemenin fiyatı yok</p>}
                   </div>
                   {canMark && <InvoiceToggle order={order} onChange={applyChange} />}

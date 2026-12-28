@@ -1278,6 +1278,9 @@ class WorkOrder(SQLModel, table=True):
     invoiced_at:          Optional[datetime]  = Field(default=None, index=True)
     invoiced_by:          Optional[UUID]      = Field(foreign_key="users.id", default=None)
     invoiced_by_name:     Optional[str]       = Field(default=None, max_length=255)
+    # Malzeme toplamlarını TL'ye çeviren, yöneticinin yazdığı kur (1 € / 1 $ kaç ₺). Projeye bağlı işte projeninki geçerlidir.
+    eur_rate:             Optional[Decimal]   = Field(default=None, sa_column=Column(Numeric(12, 4), nullable=True))
+    usd_rate:             Optional[Decimal]   = Field(default=None, sa_column=Column(Numeric(12, 4), nullable=True))
 
     public_links:        List["WorkOrderPublicLink"]      = Relationship(back_populates="work_order")
     photos:               List["WorkOrderPhoto"]           = Relationship(back_populates="work_order")
@@ -1559,10 +1562,12 @@ class RetailMaterial(SQLModel, table=True):
     unit: str = Field(default="adet", max_length=20)
     brand: Optional[str] = Field(default=None, max_length=200)
     spec: Optional[str] = Field(default=None, max_length=255)
-    # Güncel birim fiyat (para birimi katalogda tutulmaz); saha çalışanına gösterilmez.
+    # Güncel birim fiyat; saha çalışanına gösterilmez. Birim ve alış fiyatının para birimi ayrıdır (EUR / USD / TRY).
     unit_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    unit_currency: str = Field(default="EUR", sa_column=Column(String(3), nullable=False, server_default="EUR"))
     # Birim fiyat firmanın satış fiyatıdır; alış fiyatı OKUR'un malzemeyi aldığı fiyattır (kâr hesabı için).
     purchase_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    purchase_currency: str = Field(default="EUR", sa_column=Column(String(3), nullable=False, server_default="EUR"))
     min_stock: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(14, 3), nullable=False))
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=utc_now, nullable=False)
@@ -1595,6 +1600,13 @@ class RetailMovement(SQLModel, table=True):
     work_order_id: Optional[UUID] = Field(foreign_key="work_orders.id", default=None)
     # Proje kapanışında ana depodan düşülen "Üretim ve Montaj" malzemesi bu projeye yazılır.
     installation_project_id: Optional[UUID] = Field(foreign_key="installation_projects.id", default=None, index=True)
+    # Proje kapanışında düşülen malzemenin o günkü fiyatları (birim başına): sonradan katalog fiyatı
+    # değişse de projenin tutarı değişmez (26.12.2026 kararı). O gün boş olan fiyat boş kalır ve
+    # katalogdan okunur. İş emri kullanımında fiyat WorkOrderMaterial satırındadır, burası boştur.
+    purchase_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    purchase_currency: Optional[str] = Field(default=None, max_length=3)
+    sale_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    sale_currency: Optional[str] = Field(default=None, max_length=3)
     kind: str = Field(max_length=16, index=True)
     quantity: Decimal = Field(sa_column=Column(Numeric(14, 3), nullable=False))
     reference_no: Optional[str] = Field(default=None, max_length=80)
@@ -1631,6 +1643,9 @@ class WorkOrderMaterial(SQLModel, table=True):
     # sonradan katalog fiyatı değişse de bu işin tutarı değişmez (17.12.2026 kararı).
     purchase_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
     sale_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    # Yukarıdaki fiyatların para birimi; fiyat boşsa malzeme kartınınki geçerlidir.
+    purchase_currency: Optional[str] = Field(default=None, max_length=3)
+    sale_currency: Optional[str] = Field(default=None, max_length=3)
     purchase_price_manual: bool = Field(default=False, nullable=False)
     sale_price_manual: bool = Field(default=False, nullable=False)
     prices_fixed_at: Optional[datetime] = Field(default=None)
@@ -1651,6 +1666,8 @@ class WorkOrderMaterialPriceChange(SQLModel, table=True):
     field: str = Field(max_length=10)
     old_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
     new_price: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(14, 4), nullable=True))
+    old_currency: Optional[str] = Field(default=None, max_length=3)
+    new_currency: Optional[str] = Field(default=None, max_length=3)
     reverted: bool = Field(default=False, nullable=False)
     changed_by: Optional[UUID] = Field(foreign_key="users.id", default=None)
     changed_at: datetime = Field(default_factory=utc_now, nullable=False)
@@ -1850,6 +1867,9 @@ class InstallationProject(SQLModel, table=True):
     invoice_tax_office: Optional[str] = Field(default=None, max_length=100)
     invoice_tax_no: Optional[str] = Field(default=None, max_length=30)
     invoice_address: Optional[str] = Field(default=None, max_length=500)
+    # Malzeme tutarlarını TL'ye çeviren, yöneticinin yazdığı kur (1 € / 1 $ kaç ₺).
+    eur_rate: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 4), nullable=True))
+    usd_rate: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(12, 4), nullable=True))
     # Proje türü: market | soguk_oda | sogutma (aşamalar şimdilik her türde aynıdır).
     project_type: str = Field(default="sogutma", max_length=16, index=True)
     status: str = Field(default="active", max_length=16, index=True)

@@ -27,13 +27,16 @@ import { Toggle } from "@/components/shadcn/toggle";
 import { formatQuantity, quantityForApi, quantityProblem, sanitizeQuantityInput } from "@/lib/quantity";
 import { MaterialPicker, MaterialTitle, foldText } from "@/components/retail-stock/material-picker";
 import { TransferDialog } from "@/components/retail-stock/transfer-dialog";
-import { MaterialCatalog } from "@/components/retail-stock/material-catalog";
+import { MaterialCatalog, type MaterialPatch } from "@/components/retail-stock/material-catalog";
+import { CurrencySelect } from "@/components/ui/currency-select";
+import { DEFAULT_CURRENCY, priceForApi, priceText, sanitizePriceInput, type Currency } from "@/lib/currency";
 import { brand } from "@/lib/brand";
 
 // Proje deposu yok (27.11.2026): yalnız ana depo ve araç (cep) depoları.
 type Depot = { id: string; kind: "main" | "vehicle"; name: string; plate: string | null; assigned_user_id: string | null; is_active: boolean };
-type Material = { id: string; sku: string; name: string; category: string | null; unit: string; brand?: string | null; spec?: string | null; unit_price?: string | null; purchase_price?: string | null; min_stock: string };
-type StockRow = { material_id: string; sku: string; name: string; category: string | null; unit: string; brand?: string | null; spec?: string | null; unit_price?: string | null; purchase_price?: string | null; quantity: string; min_stock: string };
+type Prices = { unit_price?: string | null; unit_currency?: Currency; purchase_price?: string | null; purchase_currency?: Currency };
+type Material = Prices & { id: string; sku: string; name: string; category: string | null; unit: string; brand?: string | null; spec?: string | null; min_stock: string };
+type StockRow = Prices & { material_id: string; sku: string; name: string; category: string | null; unit: string; brand?: string | null; spec?: string | null; quantity: string; min_stock: string };
 
 type SortKey = "sku" | "name" | "category" | "qty-desc" | "qty-asc";
 const PAGE_SIZE = 50;
@@ -50,7 +53,7 @@ export const isLowStock = (row: { quantity: string | number; min_stock?: string 
   Number(row.min_stock) > 0 && Number(row.quantity) <= Number(row.min_stock);
 type Movement = { id: string; kind: string; material_name: string; material_sku?: string; unit: string; quantity: string; source_name: string | null; target_name: string | null; store_name: string | null; performed_by_name: string; performed_at: string; note: string | null; reference_no: string | null; work_order_id?: string | null; work_order_title?: string | null };
 type Staff = { id: string; name: string };
-type Action = "main" | "vehicle" | "material" | "opening" | "assign" | "threshold";
+type Action = "main" | "vehicle" | "material" | "opening" | "assign";
 type Tab = "stock" | "catalog" | "vehicles" | "projects" | "history";
 
 const MOVEMENT_LABELS: Record<string, string> = {
@@ -62,33 +65,14 @@ const amount = (value: string | number) => (Number.isFinite(Number(value)) ? for
 
 const initialForm = {
   name: "", plate: "", assignedUserId: "", sku: "", category: "", unit: "adet",
-  minStock: "0", unitPrice: "", purchasePrice: "", materialId: "", vehicleId: "", quantity: "", reference: "", note: "",
+  minStock: "0", unitPrice: "", unitCurrency: DEFAULT_CURRENCY, purchasePrice: "", purchaseCurrency: DEFAULT_CURRENCY, materialId: "", vehicleId: "", quantity: "", reference: "", note: "",
 };
-
-/**
- * Birim fiyat girişi: son ayraç ondalık sayılır, öncekiler (binlik) atılır; en fazla 4 ondalık
- * (sunucu Numeric(14,4) tutar). "1.250,50" → "1250,50", "27.183" → "27,183".
- */
-const sanitizePriceInput = (raw: string) => {
-  const cleaned = raw.replace(/[^0-9.,]/g, "");
-  const separator = Math.max(cleaned.lastIndexOf(","), cleaned.lastIndexOf("."));
-  if (separator === -1) return cleaned.slice(0, 10);
-  const whole = cleaned.slice(0, separator).replace(/[.,]/g, "").slice(0, 10);
-  return `${whole},${cleaned.slice(separator + 1).slice(0, 4)}`;
-};
-/** Boşsa null (fiyat yok), değilse API için noktalı değer. */
-const priceForApi = (raw: string) => {
-  const value = Number(raw.trim().replace(",", "."));
-  return raw.replace(/[.,]/g, "").trim() && Number.isFinite(value) ? String(value) : null;
-};
-const priceForInput = (value?: string | null) =>
-  value ? Number(value).toLocaleString("tr-TR", { maximumFractionDigits: 4, useGrouping: false }) : "";
 
 const NONE = "none";
 const DEPOT_GROUP_LABEL = { main: "Ana depo", vehicle: "Araç depoları" } as const;
 const ACTION_TITLE: Record<Action, string> = {
   main: "Ana depo oluştur", vehicle: "Araç deposu ekle", material: "Malzeme ekle",
-  opening: "Ana depoya stok girişi", assign: "Araca çalışan ata", threshold: "Stok kartını düzenle",
+  opening: "Ana depoya stok girişi", assign: "Araca çalışan ata",
 };
 
 function StatCard({ icon: Icon, label, value, caption, onClick }: { icon: typeof Boxes; label: string; value: string; caption: string; onClick?: () => void }) {
@@ -228,12 +212,13 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
     setAction(next);
   }
 
-  /** Stok kartının kritik stok eşiğini düzenleme penceresi. */
-  function openThreshold(row: Material) {
-    setError(""); setSuccess("");
-    setForm({ ...initialForm, materialId: row.id, name: `${row.sku} – ${row.name}`, unit: row.unit,
-      minStock: Number(row.min_stock) > 0 ? amount(row.min_stock) : "", unitPrice: priceForInput(row.unit_price), purchasePrice: priceForInput(row.purchase_price) });
-    setAction("threshold");
+  /** Katalogda tablo hücresinden kayıt: yalnız değişen alan gider; hata hücrenin altında gösterilir. */
+  async function saveMaterial(id: string, patch: MaterialPatch) {
+    const saved = await apiPatch<Material>(`/retail-stock/materials/${id}`, patch);
+    const { min_stock, unit_price, unit_currency, purchase_price, purchase_currency } = saved;
+    const changes = { min_stock, unit_price, unit_currency, purchase_price, purchase_currency };
+    setMaterials((rows) => rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
+    setStock((rows) => rows.map((row) => (row.material_id === id ? { ...row, ...changes } : row)));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -244,7 +229,7 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
       const problem = quantityProblem(form.quantity);
       if (problem) { setError(problem); return; }
     }
-    if ((action === "material" || action === "threshold") && form.minStock.trim() && form.minStock.trim() !== "0" && quantityProblem(form.minStock)) {
+    if (action === "material" && form.minStock.trim() && form.minStock.trim() !== "0" && quantityProblem(form.minStock)) {
       setError("Kritik stok eşiği tam sayı veya en fazla bir ondalık olmalı (örn. 5 veya 0,5)."); return;
     }
     setBusy(true); setError(""); setSuccess("");
@@ -260,12 +245,8 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
         await apiPost("/retail-stock/materials", {
           sku: form.sku, name: form.name.trim(), category: form.category.trim() || null,
           unit: form.unit.trim(), min_stock: form.minStock.trim() && form.minStock.trim() !== "0" ? quantityForApi(form.minStock) : "0",
-          unit_price: priceForApi(form.unitPrice), purchase_price: priceForApi(form.purchasePrice),
-        });
-      } else if (action === "threshold") {
-        await apiPatch(`/retail-stock/materials/${form.materialId}`, {
-          min_stock: form.minStock.trim() && form.minStock.trim() !== "0" ? quantityForApi(form.minStock) : "0",
-          unit_price: priceForApi(form.unitPrice), purchase_price: priceForApi(form.purchasePrice),
+          unit_price: priceForApi(form.unitPrice), unit_currency: form.unitCurrency,
+          purchase_price: priceForApi(form.purchasePrice), purchase_currency: form.purchaseCurrency,
         });
       } else if (action === "assign") {
         await apiPatch(`/retail-stock/depots/${form.vehicleId}`, { assigned_user_id: form.assignedUserId || null });
@@ -276,7 +257,7 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
         });
       }
       setAction(null);
-      setSuccess(action === "threshold" ? `Stok kartı kaydedildi: ${form.name}` : "İşlem kaydedildi; stok bakiyesi ve hareket geçmişi güncellendi.");
+      setSuccess("İşlem kaydedildi; stok bakiyesi ve hareket geçmişi güncellendi.");
       await loadAll();
       if (createdDepot) setSelectedDepotId(createdDepot.id);
       else await refreshStock(selectedDepotId);
@@ -439,8 +420,8 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
               <p className="text-sm font-semibold"><MaterialTitle sku={row.sku} name={row.name} spec={row.spec} /></p>
               <p className="mt-0.5 break-words text-xs text-muted-foreground">{[row.category, row.brand].filter(Boolean).join(" · ")}</p>
               {manager && (row.unit_price || row.purchase_price) && <p className="mt-0.5 text-[11px] text-muted-foreground">{[
-                row.purchase_price && `Alış fiyatı: ${Number(row.purchase_price).toLocaleString("tr-TR", { maximumFractionDigits: 4 })}`,
-                row.unit_price && `Birim fiyat: ${Number(row.unit_price).toLocaleString("tr-TR", { maximumFractionDigits: 4 })}`,
+                row.purchase_price && `Alış fiyatı: ${priceText(row.purchase_price, row.purchase_currency)}`,
+                row.unit_price && `Birim fiyat: ${priceText(row.unit_price, row.unit_currency)}`,
               ].filter(Boolean).join(" · ")} / {row.unit}</p>}
             </div>
             <div className="shrink-0 text-right">
@@ -457,7 +438,7 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
         {!loading && visibleStock.length > 0 && hiddenStockCount > 0 && <p className="mt-3 rounded-md bg-muted px-4 py-3 text-center text-xs text-muted-foreground">{search.trim() ? `${hiddenStockCount} sonuç daha var; aramayı daraltın.` : `${hiddenStockCount} malzeme daha var. Görmek istediğiniz malzemeyi yukarıdaki kutuya ad, kod veya kategori yazarak bulun.`}</p>}
       </div>}
 
-      {tab === "catalog" && <div id="malzeme-katalogu" className="scroll-mt-4"><MaterialCatalog materials={materials} manager={manager} onEditThreshold={openThreshold} /></div>}
+      {tab === "catalog" && <div id="malzeme-katalogu" className="scroll-mt-4"><MaterialCatalog materials={materials} manager={manager} onSave={saveMaterial} /></div>}
 
       {tab === "vehicles" && <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
         {vehicles.length === 0 ? <p className="col-span-full py-10 text-center text-sm text-muted-foreground">Henüz plakaya bağlı araç deposu yok.</p> : vehicles.map((vehicle) => (
@@ -534,36 +515,22 @@ export function RetailStockPage({ manager }: { manager: boolean }) {
                 <Field><FieldLabel htmlFor="ds-esik">Kritik stok eşiği</FieldLabel><Input id="ds-esik" inputMode="decimal" autoComplete="off" value={form.minStock} onChange={(event) => setForm({ ...form, minStock: sanitizeQuantityInput(event.target.value) })} /></Field>
                 <Field>
                   <FieldLabel htmlFor="ds-alis">Alış fiyatı <span className="font-normal text-muted-foreground">(isteğe bağlı)</span></FieldLabel>
-                  <Input id="ds-alis" inputMode="decimal" autoComplete="off" value={form.purchasePrice} onChange={(event) => setForm({ ...form, purchasePrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 350 veya 19,5" />
+                  <div className="flex">
+                    <Input id="ds-alis" inputMode="decimal" autoComplete="off" value={form.purchasePrice} onChange={(event) => setForm({ ...form, purchasePrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 350 veya 19,5" className="rounded-r-none" />
+                    <CurrencySelect value={form.purchaseCurrency} onChange={(next) => setForm({ ...form, purchaseCurrency: next })} label="Alış fiyatı para birimi" className="rounded-r-md border border-l-0 border-input px-2.5" />
+                  </div>
                   <FieldDescription>Malzemenin alındığı fiyat; proje maliyeti ve kâr bununla hesaplanır.</FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="ds-fiyat">Birim fiyat <span className="font-normal text-muted-foreground">(isteğe bağlı)</span></FieldLabel>
-                  <Input id="ds-fiyat" inputMode="decimal" autoComplete="off" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 485 veya 27,183" />
+                  <div className="flex">
+                    <Input id="ds-fiyat" inputMode="decimal" autoComplete="off" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 485 veya 27,183" className="rounded-r-none" />
+                    <CurrencySelect value={form.unitCurrency} onChange={(next) => setForm({ ...form, unitCurrency: next })} label="Birim fiyat para birimi" className="rounded-r-md border border-l-0 border-input px-2.5" />
+                  </div>
                   <FieldDescription>Bir {form.unit.trim() || "birim"} için firmanın satış fiyatı.</FieldDescription>
                 </Field>
                 <p className="text-xs text-muted-foreground sm:col-span-2">Fiyatları yalnız yöneticiler görür; saha çalışanları görmez.</p>
               </div>
-            )}
-            {action === "threshold" && (
-              <>
-                <p className="rounded-md bg-muted px-3 py-2.5 text-sm font-semibold">{form.name}</p>
-                <Field>
-                  <FieldLabel htmlFor="ds-esik2">Kritik stok eşiği ({form.unit})</FieldLabel>
-                  <Input id="ds-esik2" autoFocus inputMode="decimal" autoComplete="off" value={form.minStock} onChange={(event) => setForm({ ...form, minStock: sanitizeQuantityInput(event.target.value) })} placeholder="örn. 10 veya 2,5" />
-                  <FieldDescription>Bir depodaki miktar bu değere eşit ya da altına düştüğünde malzeme kritik stok olarak işaretlenir. Boş bırakır veya 0 yazarsanız uyarı kapanır. Eşik ana depoya ve tüm araçlara aynı uygulanır.</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="ds-alis2">Alış fiyatı (1 {form.unit} için)</FieldLabel>
-                  <Input id="ds-alis2" inputMode="decimal" autoComplete="off" value={form.purchasePrice} onChange={(event) => setForm({ ...form, purchasePrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 350 veya 19,5" />
-                  <FieldDescription>Malzemenin alındığı fiyat; proje maliyeti ve kâr bununla hesaplanır. Fiyatlar güncel değerle hesaplandığı için değişiklik, bu malzemeyi kullanan açık ve kapanmış projelere de yansır. Boş bırakırsanız fiyat kaldırılır; saha çalışanları fiyatları görmez.</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="ds-fiyat2">Birim fiyat (1 {form.unit} için)</FieldLabel>
-                  <Input id="ds-fiyat2" inputMode="decimal" autoComplete="off" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: sanitizePriceInput(event.target.value) })} placeholder="örn. 485 veya 27,183" />
-                  <FieldDescription>Firmanın satış fiyatı.</FieldDescription>
-                </Field>
-              </>
             )}
             {action === "opening" && (
               <>

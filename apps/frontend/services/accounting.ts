@@ -17,7 +17,8 @@ export type AccountingWorkOrder = {
   invoiced: boolean;
   invoiced_at: string | null;
   invoiced_by_name: string | null;
-  sale_total: string;
+  /** TL satış toplamı; yönetici iş emrine ya da projeye kur yazmadıysa null. */
+  sale_total: string | null;
   material_count_unpriced: number;
 };
 

@@ -34,6 +34,7 @@ from app.db.models import (
     StoreActivity, StoreApprovalRequest, StoreServiceForm,
     RetailDepot, RetailMaterial, WorkOrderMaterial,
 )
+from app.services.currency import Currency, RatesPatch, apply_rates, foreign, rates_of, to_try
 from app.services.retail_stock_service import (
     IssuedLine, format_quantity, has_stock_history, issue_planned_lines,
     notify_managers_of_issue, save_planned_lines, validate_work_order_depot,
@@ -1140,6 +1141,9 @@ class MaterialPricePatch(BaseModel):
     """Gönderilen alan değişir; null o işe özel fiyatı kaldırır ve katalog fiyatına döner."""
     purchase_price: Optional[PriceIn] = None
     sale_price: Optional[PriceIn] = None
+    # Fiyatın para birimi; gönderilmezse satırdaki para birimi kalır.
+    purchase_currency: Optional[Currency] = None
+    sale_currency: Optional[Currency] = None
 
 
 def _is_manager(user: User) -> bool:
@@ -1147,11 +1151,26 @@ def _is_manager(user: User) -> bool:
     return is_platform_admin(user) or role in {"admin", "manager"}
 
 
-def _money(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.01"))
+def _catalog_price(material: RetailMaterial, field: str) -> tuple[Optional[Decimal], str]:
+    """Malzeme kartındaki fiyat ve para birimi: "purchase" = alış, "sale" = birim fiyat."""
+    if field == "purchase":
+        return material.purchase_price, material.purchase_currency
+    return material.unit_price, material.unit_currency
+
+
+def _line_price(line: WorkOrderMaterial, material: RetailMaterial, field: str) -> tuple[Optional[Decimal], str]:
+    """Satırda geçerli fiyat ve para birimi: işe özel / sabitlenmiş değer, yoksa malzeme kartı."""
+    catalog, currency = _catalog_price(material, field)
+    own = getattr(line, f"{field}_price")
+    return (catalog, currency) if own is None else (own, getattr(line, f"{field}_currency") or currency)
 
 
 async def _material_price_view(db: AsyncSession, wo: WorkOrder) -> dict:
+    """Birim fiyatlar kendi para biriminde, toplamlar ve kâr TL. Kuru yazılmamış para birimi varsa
+    ilgili toplam ve kâr None döner (missing_rates). Projeye bağlı işte projenin kuru kullanılır."""
+    project = await db.get(InstallationProject, wo.installation_project_id) if wo.installation_project_id else None
+    rates = rates_of(project or wo)
+    used: set[str] = set()
     rows = (await db.execute(
         select(WorkOrderMaterial, RetailMaterial)
         .join(RetailMaterial, RetailMaterial.id == WorkOrderMaterial.material_id)
@@ -1159,30 +1178,37 @@ async def _material_price_view(db: AsyncSession, wo: WorkOrder) -> dict:
         .order_by(RetailMaterial.name)
     )).all()
     lines = []
-    totals = {"purchase": Decimal("0"), "sale": Decimal("0")}
+    totals: dict[str, Optional[Decimal]] = {"purchase": Decimal("0"), "sale": Decimal("0")}
     missing = {"purchase": 0, "sale": 0}
     for line, material in rows:
         out = {"id": line.id, "material_id": material.id, "sku": material.sku, "name": material.name,
                "spec": material.spec, "unit": material.unit, "quantity": line.quantity,
                "status": "issued" if line.movement_id else "planned", "issued_at": line.issued_at,
                "fixed": line.prices_fixed_at is not None}
-        for field, own, catalog, manual in (
-            ("purchase", line.purchase_price, material.purchase_price, line.purchase_price_manual),
-            ("sale", line.sale_price, material.unit_price, line.sale_price_manual),
-        ):
-            price = own if own is not None else catalog
-            total = _money(line.quantity * price) if price is not None else None
+        line_known = True
+        for field, manual in (("purchase", line.purchase_price_manual), ("sale", line.sale_price_manual)):
+            price, currency = _line_price(line, material, field)
+            catalog, catalog_currency = _catalog_price(material, field)
+            total = to_try(line.quantity * price, currency, rates) if price is not None else None
             out[f"{field}_price"] = price
+            out[f"{field}_currency"] = currency
             out[f"{field}_catalog"] = catalog
+            out[f"{field}_catalog_currency"] = catalog_currency
             out[f"{field}_manual"] = manual
             out[f"{field}_total"] = total
             if price is None:
                 missing[field] += 1
-            else:
+                continue
+            if price:
+                used.add(currency)
+            if total is None:
+                line_known = False
+                totals[field] = None
+            elif totals[field] is not None:
                 totals[field] += total
-        out["profit"] = (out["sale_total"] or Decimal("0")) - (out["purchase_total"] or Decimal("0"))
+        out["profit"] = (out["sale_total"] or Decimal("0")) - (out["purchase_total"] or Decimal("0")) if line_known else None
         lines.append(out)
-    profit = totals["sale"] - totals["purchase"]
+    profit = None if None in totals.values() else totals["sale"] - totals["purchase"]
     changes = (await db.execute(
         select(WorkOrderMaterialPriceChange, RetailMaterial.name, User.full_name)
         .join(RetailMaterial, RetailMaterial.id == WorkOrderMaterialPriceChange.material_id)
@@ -1193,9 +1219,14 @@ async def _material_price_view(db: AsyncSession, wo: WorkOrder) -> dict:
     return {
         "lines": lines,
         "totals": {"purchase": totals["purchase"], "sale": totals["sale"], "profit": profit,
-                   "margin_pct": round(float(profit / totals["sale"] * 100), 1) if totals["sale"] else None},
+                   "margin_pct": round(float(profit / totals["sale"] * 100), 1) if profit is not None and totals["sale"] else None},
         "missing": missing,
+        "rates": {"eur_rate": rates["EUR"], "usd_rate": rates["USD"],
+                  "project_id": project.id if project else None, "project_name": project.name if project else None},
+        "rate_currencies": foreign(used),
+        "missing_rates": [code for code in foreign(used) if not rates[code]],
         "history": [{"material_name": name, "field": c.field, "old_price": c.old_price, "new_price": c.new_price,
+                     "old_currency": c.old_currency, "new_currency": c.new_currency,
                      "reverted": c.reverted, "changed_by_name": who, "changed_at": c.changed_at}
                     for c, name, who in changes],
     }
@@ -1219,6 +1250,20 @@ async def get_material_prices(
     return await _material_price_view(db, await _manager_work_order(db, user, work_order_id))
 
 
+@router.put("/{work_order_id}/rates")
+async def set_work_order_rates(
+    work_order_id: UUID, body: RatesPatch, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    """Malzeme toplamlarını TL'ye çeviren kur (yalnız yönetici). Projeye bağlı işte kur projeye yazılır."""
+    wo = await _manager_work_order(db, user, work_order_id)
+    if wo.installation_project_id:
+        raise HTTPException(409, "Bu iş emri bir projeye bağlı; kuru projenin sayfasından yazın.")
+    apply_rates(wo, body)
+    wo.updated_at = utc_now()
+    await db.commit()
+    return await _material_price_view(db, wo)
+
+
 @router.patch("/{work_order_id}/material-prices/{line_id}")
 async def update_material_price(
     work_order_id: UUID, line_id: UUID, body: MaterialPricePatch,
@@ -1233,22 +1278,27 @@ async def update_material_price(
     now = utc_now()
     for field in body.model_fields_set & {"purchase_price", "sale_price"}:
         key = field.removesuffix("_price")
-        catalog = material.purchase_price if key == "purchase" else material.unit_price
-        old = getattr(line, field) if getattr(line, field) is not None else catalog
+        catalog, catalog_currency = _catalog_price(material, key)
+        old, old_currency = _line_price(line, material, key)
         new = getattr(body, field)
         if new is None:
             # Katalog fiyatına dön: sabitlenmiş işte bugünkü katalog fiyatı, açık işte boş (güncel okunur).
             setattr(line, field, catalog if line.prices_fixed_at else None)
+            setattr(line, f"{key}_currency", catalog_currency if line.prices_fixed_at else None)
             setattr(line, f"{field}_manual", False)
-            new_value, reverted = catalog, True
+            new_value, new_currency, reverted = catalog, catalog_currency, True
         else:
+            new_currency = getattr(body, f"{key}_currency") or old_currency
             setattr(line, field, new)
+            setattr(line, f"{key}_currency", new_currency)
             setattr(line, f"{field}_manual", True)
             new_value, reverted = new, False
-        if old != new_value or reverted:
+        if (old, old_currency) != (new_value, new_currency) or reverted:
             db.add(WorkOrderMaterialPriceChange(
                 id=uuid4(), tenant_id=wo.tenant_id, work_order_id=wo.id, material_id=line.material_id,
-                field=key, old_price=old, new_price=new_value, reverted=reverted, changed_by=user.id, changed_at=now,
+                field=key, old_price=old, new_price=new_value, reverted=reverted,
+                old_currency=old_currency if old is not None else None,
+                new_currency=new_currency if new_value is not None else None, changed_by=user.id, changed_at=now,
             ))
     line.updated_at = now
     await db.commit()

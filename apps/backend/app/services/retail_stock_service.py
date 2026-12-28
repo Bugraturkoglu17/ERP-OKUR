@@ -114,7 +114,8 @@ async def save_planned_lines(
             (WorkOrderMaterial.purchase_price_manual == True) | (WorkOrderMaterial.sale_price_manual == True),  # noqa: E712
         ))).scalars().all()
     }
-    kept_prices = {mid: (r.purchase_price, r.purchase_price_manual, r.sale_price, r.sale_price_manual)
+    kept_prices = {mid: (r.purchase_price, r.purchase_currency, r.purchase_price_manual,
+                         r.sale_price, r.sale_currency, r.sale_price_manual)
                    for mid, r in kept_prices.items()}
     await db.execute(delete(WorkOrderMaterial).where(
         WorkOrderMaterial.work_order_id == work_order.id, WorkOrderMaterial.movement_id.is_(None),
@@ -131,8 +132,8 @@ async def save_planned_lines(
             depot_id=depot.id, material_id=material_id, quantity=quantity,
         )
         if material_id in kept_prices:
-            (line.purchase_price, line.purchase_price_manual,
-             line.sale_price, line.sale_price_manual) = kept_prices[material_id]
+            (line.purchase_price, line.purchase_currency, line.purchase_price_manual,
+             line.sale_price, line.sale_currency, line.sale_price_manual) = kept_prices[material_id]
         db.add(line)
         created.append(line)
     await db.flush()
@@ -174,9 +175,9 @@ async def issue_planned_lines(db: AsyncSession, *, work_order: WorkOrder, perfor
         line.updated_at = utc_now()
         # Fiyatlar bu işe sabitlenir: elle girilmemiş olanlara o günkü katalog fiyatı yazılır.
         if not line.purchase_price_manual:
-            line.purchase_price = material.purchase_price
+            line.purchase_price, line.purchase_currency = material.purchase_price, material.purchase_currency
         if not line.sale_price_manual:
-            line.sale_price = material.unit_price
+            line.sale_price, line.sale_currency = material.unit_price, material.unit_currency
         line.prices_fixed_at = utc_now()
         issued.append(IssuedLine(material.name, material.unit, line.quantity))
     await db.flush()

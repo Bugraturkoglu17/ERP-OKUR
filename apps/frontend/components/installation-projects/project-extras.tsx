@@ -2,6 +2,7 @@
 
 import { formatPhone, phoneHref } from "@/lib/phone";
 import { InfoHint } from "@/components/ui/info-hint";
+import { MISSING_RATE_TEXT } from "@/lib/currency";
 import { Checkbox } from "@/components/shadcn/checkbox";
 import { useState } from "react";
 import Link from "next/link";
@@ -353,7 +354,7 @@ export function SalePriceCard({ projectId, billing, budget, targetTotal, editabl
  * Kapanış aşamasında gerçek kâr: KDV hariç gelir − gerçekleşen maliyet. Gelir, fatura tutarı
  * girildiyse faturadan (ek iş vb. dahil), girilmediyse onaylanan satış fiyatından alınır.
  */
-export function RealProfitCard({ billing, actualTotal }: { billing: ProjectBilling; actualTotal: string }) {
+export function RealProfitCard({ billing, actualTotal }: { billing: ProjectBilling; actualTotal: string | null }) {
   const rate = Number(billing.vat_rate || 0);
   const fromInvoice = billing.invoice_amount !== null && Number(billing.invoice_amount) > 0;
   const net = fromInvoice
@@ -368,7 +369,8 @@ export function RealProfitCard({ billing, actualTotal }: { billing: ProjectBilli
       <div className="p-5">
         <MarginSummary quote={net} cost={Number(actualTotal || 0)} labels={{
           price: fromInvoice ? "Fatura tutarı (KDV hariç)" : "Satış fiyatı (KDV hariç)", cost: "Gerçekleşen maliyet", profit: "Gerçek kâr",
-          empty: "Gerçek kâr, satış fiyatı ve gerçekleşen maliyet girilince hesaplanır.",
+          empty: actualTotal === null ? "Gerçek kâr için sayfanın üstündeki kur satırına malzeme kurunu girin."
+            : "Gerçek kâr, satış fiyatı ve gerçekleşen maliyet girilince hesaplanır.",
           loss: "Gerçekleşen maliyet satış fiyatını aşmış: proje zarar etti.",
           low: "Gerçek kâr düşük kaldı.",
         }} />
@@ -399,7 +401,9 @@ function CostColumn({ projectId, kind, costs, canEnter, onChanged, onError }: {
   const [draft, setDraft] = useState<CostDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const editing = draft !== null;
-  const linked = kind === "actual" ? Number(costs.actual.linked_work_orders ?? 0) : 0;
+  // null: malzemenin kuru projeye yazılmamış, TL tutarı bilinmiyor.
+  const linked = kind === "actual" && costs.actual.linked_work_orders !== undefined
+    ? costs.actual.linked_work_orders === null ? null : Number(costs.actual.linked_work_orders) : 0;
 
   function start() { setDraft(toDraft(data.items)); }
   function update(category: string, key: number, patch: Partial<LineDraft>) {
@@ -427,7 +431,9 @@ function CostColumn({ projectId, kind, costs, canEnter, onChanged, onError }: {
     catch (reason) { onError(getRequestErrorMessage(reason, "Maliyet kaydedilemedi.")); } finally { setSaving(false); }
   }
 
-  const total = editing ? data.items.reduce((sum, item) => sum + draftSum(draft[item.category] ?? []), 0) + linked : Number(data.total);
+  const total = linked === null ? null
+    : editing ? data.items.reduce((sum, item) => sum + draftSum(draft[item.category] ?? []), 0) + linked : Number(data.total);
+  const autoAmount = (value?: string | null) => (value === null ? null : Number(value ?? 0));
 
   return (
     <div className="relative flex flex-col rounded-xl border border-border">
@@ -486,25 +492,25 @@ function CostColumn({ projectId, kind, costs, canEnter, onChanged, onError }: {
         })}
         {/* Otomatik malzeme satırları: bağlı iş emirlerinde araçtan ve kapanışta ana depodan düşülen (katalog fiyatıyla). */}
         {kind === "actual" && [
-          { key: "vehicle", label: "İş emri malzemesi (araç)", amount: Number(costs.actual.material_vehicle ?? 0),
+          { key: "vehicle", label: "İş emri malzemesi (araç)", amount: autoAmount(costs.actual.material_vehicle),
             hint: "Projeye bağlı iş emirlerinde çalışanların cep deposundan düşülen malzeme." },
-          { key: "main", label: "Proje malzemesi (ana depo)", amount: Number(costs.actual.material_main ?? 0),
+          { key: "main", label: "Proje malzemesi (ana depo)", amount: autoAmount(costs.actual.material_main),
             hint: "Üretim ve Montaj malzeme listesi; proje kapanınca ana depodan düşülür." },
-        ].filter((row) => row.amount > 0).map((row) => (
+        ].filter((row) => row.amount === null || row.amount > 0).map((row) => (
           <li key={row.key} className="py-3">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground">{row.label}
                 <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">otomatik</span>
                 <InfoHint text={`${row.hint} Ürün maliyetine yalnız katalog dışı ürünleri girin; bu tutarı tekrar eklemeyin.`} />
               </span>
-              <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">₺{money(row.amount)}</span>
+              <span className={`whitespace-nowrap text-sm font-semibold tabular-nums ${row.amount === null ? "text-amber-700" : "text-foreground"}`}>{row.amount === null ? MISSING_RATE_TEXT : `₺${money(row.amount)}`}</span>
             </div>
           </li>
         ))}
       </ul>
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-4 py-3">
         <span className="text-sm font-semibold text-foreground">Toplam</span>
-        <span className="text-base font-bold tabular-nums text-foreground">₺{money(total)}</span>
+        <span className={`text-base font-bold tabular-nums ${total === null ? "text-amber-700" : "text-foreground"}`}>{total === null ? MISSING_RATE_TEXT : `₺${money(total)}`}</span>
       </div>
       {editing && (
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">

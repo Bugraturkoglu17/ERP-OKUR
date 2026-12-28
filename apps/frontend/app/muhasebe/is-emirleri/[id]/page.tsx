@@ -21,6 +21,10 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/** Yönetici döviz kurunu yazmadan TL toplam bilinmez. */
+const RATE_WAITING = "Kur bekleniyor";
+const tlOrWaiting = (value: string | null) => (value === null ? RATE_WAITING : formatTl(value));
+
 export default function AccountingWorkOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<AccountingDetail | null>(null);
@@ -88,13 +92,13 @@ export default function AccountingWorkOrderDetailPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          ["Malzeme satış toplamı", formatTl(data.materials.totals.sale)],
-          ["Malzeme alış toplamı", formatTl(data.materials.totals.purchase)],
+          ["Malzeme satış toplamı", tlOrWaiting(data.materials.totals.sale)],
+          ["Malzeme alış toplamı", tlOrWaiting(data.materials.totals.purchase)],
           ["Personel ücreti toplamı", formatTl(data.personnel.total)],
         ].map(([label, value]) => (
           <div key={label} className="rounded-2xl border bg-card px-4 py-2.5">
             <p className="text-xs font-medium text-muted-foreground">{label}</p>
-            <p className="text-lg font-bold tabular-nums">{value}</p>
+            <p className={`text-lg font-bold tabular-nums ${value === RATE_WAITING ? "text-amber-700" : ""}`}>{value}</p>
           </div>
         ))}
       </div>

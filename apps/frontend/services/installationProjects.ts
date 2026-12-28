@@ -1,3 +1,4 @@
+import type { ForeignCurrency, Rates, RatesPatch } from "@/lib/currency";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 
 export type ProjectStatus = "active" | "completed" | "cancelled";
@@ -26,8 +27,9 @@ export type ProjectCosts = {
   categories: Record<CostCategory, string>;
   target: { items: CostItem[]; total: string };
   /** total, otomatik malzeme tutarını (linked_work_orders = araç + ana depo) da içerir. */
-  actual: { items: CostItem[]; total: string; linked_work_orders?: string; linked_work_orders_label?: string;
-    material_vehicle?: string; material_main?: string };
+  /** Malzeme tutarları projeye yazılan kurla TL'dir; gereken kur yazılmamışsa malzeme ve toplam null gelir. */
+  actual: { items: CostItem[]; total: string | null; linked_work_orders?: string | null; linked_work_orders_label?: string;
+    material_vehicle?: string | null; material_main?: string | null };
 };
 
 export type ProjectSummary = {
@@ -119,6 +121,8 @@ export type ProjectDetail = {
   materials: ProjectMaterial[]; planned_cost: string | null; used_cost: string | null;
   /** Projede kullanılan tüm malzeme: satış tutarı (birim fiyat), maliyet (alış fiyatı) ve farkı. Yalnız yönetici. */
   material_sale: string | null; material_cost: string | null; material_profit: string | null;
+  /** Elle yazılan kur, projede geçen yabancı para birimleri ve kuru yazılmamış olanlar. Yalnız yönetici. */
+  rates: Rates | null; rate_currencies: ForeignCurrency[]; missing_rates: ForeignCurrency[];
   /** Kullanılan ama alış fiyatı girilmemiş malzemeler (maliyette 0 sayılır). */
   missing_purchase_prices: string[];
   /** Projede kullanılan malzemeler: hangi depodan (ana depo / araç) ve hangi iş emrinde. */
@@ -206,6 +210,7 @@ export type StageTask = {
   work_orders: { id: string; title: string; status: string; assigned_to_name: string | null }[];
 };
 
+export const saveProjectRates = (projectId: string, rates: RatesPatch) => apiPut<Rates>(`${BASE}/${projectId}/rates`, rates);
 export const getMyStages = () => apiGet<MyStage[]>(`${BASE}/my-stages`);
 export const getStageTask = (stageId: string) => apiGet<StageTask>(`${BASE}/stages/${stageId}/task`);
 
@@ -217,7 +222,9 @@ export type ProjectStats = {
     /** KDV hariç onaylanan satış toplamı ve girildiği proje sayısı. */
     sale_total: number; sale_count: number;
     /** Tamamlanan projelerde KDV hariç gelir (fatura, yoksa satış fiyatı), gerçekleşen maliyet ve gerçek kâr. */
-    realized_revenue: number; realized_cost: number; realized_profit: number; realized_count: number };
+    realized_revenue: number; realized_cost: number; realized_profit: number; realized_count: number;
+    /** Kuru yazılmadığı için gerçekleşen maliyeti ve kârı toplamlara katılmayan proje sayısı. */
+    missing_rate: number };
   by_type: { type: ProjectType; label: string; count: number; active: number; budget: number; target: number; actual: number }[];
   by_stage: { order: number; name: string; count: number }[];
   /** Son satır "bagli_is_emirleri": otomatik malzeme tutarı (araç + ana depo). */
@@ -228,6 +235,7 @@ export type ProjectStats = {
     budget: number | null; target: number | null; actual: number | null; usage_pct: number | null;
     /** KDV hariç onaylanan satış fiyatı; gerçek kâr yalnızca tamamlanan projede dolu. */
     sale: number | null; profit: number | null;
+    missing_rate: boolean;
   }[];
 };
 

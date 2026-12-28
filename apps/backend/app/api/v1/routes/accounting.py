@@ -24,11 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.routes.personnel_payments import _work_order_view as _personnel_view
 from app.api.v1.routes.retail_stock import _manager, _tenant_id
 from app.api.v1.routes.work_orders import (
-    SERVICE_TYPE_LABELS, STATUS_LABELS, WORK_TYPE_LABELS, _material_price_view, _parse_project_meta, _tr_lower,
+    SERVICE_TYPE_LABELS, STATUS_LABELS, WORK_TYPE_LABELS, _line_price, _material_price_view, _parse_project_meta, _tr_lower,
     _workflow_value,
 )
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, is_accounting
+from app.services.currency import to_try, work_order_rates
 from app.db.models import (
     Customer, Project, Region, RetailMaterial, StoreSubgroup, Subcontractor, User, WorkOrder, WorkOrderActivity,
     WorkOrderMaterial, utc_now,
@@ -82,24 +83,31 @@ async def _completed_work_order(db: AsyncSession, tenant_id: UUID, work_order_id
     return wo
 
 
-async def _sale_totals(db: AsyncSession, wo_ids: list[UUID]) -> dict[UUID, tuple[Decimal, int]]:
-    """İş emri başına malzeme satış toplamı ve satış fiyatı girilmemiş malzeme sayısı."""
-    if not wo_ids:
+async def _sale_totals(db: AsyncSession, wos: list[WorkOrder]) -> dict[UUID, tuple[Optional[Decimal], int]]:
+    """İş emri başına malzeme satış toplamı (TL; kur yazılmamışsa None) ve satış fiyatı girilmemiş malzeme sayısı."""
+    if not wos:
         return {}
-    price = func.coalesce(WorkOrderMaterial.sale_price, RetailMaterial.unit_price)
+    rates = await work_order_rates(db, wos)
     rows = (await db.execute(
-        select(WorkOrderMaterial.work_order_id,
-               func.coalesce(func.sum(func.round(WorkOrderMaterial.quantity * price, 2)), 0),
-               func.count().filter(price.is_(None)))
+        select(WorkOrderMaterial, RetailMaterial)
         .join(RetailMaterial, RetailMaterial.id == WorkOrderMaterial.material_id)
-        .where(WorkOrderMaterial.work_order_id.in_(wo_ids))
-        .group_by(WorkOrderMaterial.work_order_id)
+        .where(WorkOrderMaterial.work_order_id.in_(rates))
     )).all()
-    return {wo_id: (Decimal(total), missing) for wo_id, total, missing in rows}
+    out: dict[UUID, tuple[Optional[Decimal], int]] = {}
+    for line, material in rows:
+        total, missing = out.get(line.work_order_id, (Decimal("0"), 0))
+        price, currency = _line_price(line, material, "sale")
+        if price is None:
+            missing += 1
+        elif total is not None:
+            amount = to_try(line.quantity * price, currency, rates[line.work_order_id])
+            total = None if amount is None else total + amount
+        out[line.work_order_id] = (total, missing)
+    return out
 
 
 def _item(wo: WorkOrder, project: Optional[Project], chain: Optional[str], subgroup: Optional[str],
-          subcontractor: Optional[str], sale: tuple[Decimal, int] | None) -> dict:
+          subcontractor: Optional[str], sale: tuple[Optional[Decimal], int] | None) -> dict:
     work_type = _workflow_value(wo.work_type)
     return {
         "id": wo.id, "title": wo.title,
@@ -125,7 +133,7 @@ async def _items(db: AsyncSession, wos: list[WorkOrder]) -> list[dict]:
     subgroups = dict((await db.execute(select(StoreSubgroup.id, StoreSubgroup.name).where(StoreSubgroup.id.in_(subgroup_ids)))).all()) if subgroup_ids else {}
     sub_ids = {wo.subcontractor_id for wo in wos if wo.subcontractor_id}
     subs = dict((await db.execute(select(Subcontractor.id, Subcontractor.company_name).where(Subcontractor.id.in_(sub_ids)))).all()) if sub_ids else {}
-    sales = await _sale_totals(db, [wo.id for wo in wos])
+    sales = await _sale_totals(db, wos)
     out = []
     for wo in wos:
         project = projects.get(wo.project_id)

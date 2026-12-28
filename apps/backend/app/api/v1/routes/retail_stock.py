@@ -23,6 +23,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.dependencies import get_current_user, is_platform_admin
 from app.core.database import get_db
+from app.services.currency import DEFAULT_CURRENCY, Currency
 from app.db.models import (
     Branch, RetailBalance, RetailDepot, RetailMaterial,
     RetailMovement, Tenant, User, WorkOrder, utc_now,
@@ -69,6 +70,8 @@ class MaterialCreate(BaseModel):
     spec: str | None = SchemaField(default=None, max_length=255)
     unit_price: Price | None = None
     purchase_price: Price | None = None
+    unit_currency: Currency = DEFAULT_CURRENCY
+    purchase_currency: Currency = DEFAULT_CURRENCY
     min_stock: StockLevel = Decimal("0")
 
     @field_validator("sku")
@@ -78,11 +81,13 @@ class MaterialCreate(BaseModel):
 
 
 class MaterialUpdate(BaseModel):
-    min_stock: StockLevel
-    # Gönderilirse birim fiyat güncellenir; null fiyatı kaldırır. Gönderilmezse değişmez.
+    # Tabloda hücre hücre düzenlenir: yalnız gönderilen alan değişir. Fiyatta null, fiyatı kaldırır.
+    min_stock: StockLevel | None = None
     unit_price: Price | None = None
     # Alış fiyatı da aynı kuralla (yalnız yönetici; kâr hesabında maliyet).
     purchase_price: Price | None = None
+    unit_currency: Currency | None = None
+    purchase_currency: Currency | None = None
 
 
 class StockEntry(BaseModel):
@@ -161,7 +166,10 @@ async def _can_view_depot(db: AsyncSession, user: User, depot: RetailDepot) -> b
 
 def _price_json(user: User, material: RetailMaterial) -> dict:
     # Fiyat yalnızca yöneticiye gösterilir; saha çalışanı listede fiyat görmez.
-    return {"unit_price": material.unit_price, "purchase_price": material.purchase_price} if _manager(user) else {}
+    if not _manager(user):
+        return {}
+    return {"unit_price": material.unit_price, "unit_currency": material.unit_currency,
+            "purchase_price": material.purchase_price, "purchase_currency": material.purchase_currency}
 
 
 def _depot_json(depot: RetailDepot) -> dict:
@@ -333,21 +341,23 @@ async def create_material(body: MaterialCreate, db: AsyncSession = Depends(get_d
 
 @router.patch("/materials/{material_id}")
 async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
-    """Stok kartının kritik stok eşiği (0 = uyarı kapalı) ve birim fiyatı."""
+    """Stok kartının kritik stok eşiği (0 = uyarı kapalı), alış ve birim fiyatı ile para birimleri."""
     _require_manager(user)
     tenant_id = await _tenant_id(db, user)
     material = (await db.execute(select(RetailMaterial).where(
         RetailMaterial.id == material_id, RetailMaterial.tenant_id == tenant_id))).scalar_one_or_none()
     if material is None:
         raise HTTPException(status_code=404, detail="Stok kartı bulunamadı.")
-    material.min_stock = body.min_stock
+    for field in ("min_stock", "unit_currency", "purchase_currency"):
+        if getattr(body, field) is not None:
+            setattr(material, field, getattr(body, field))
     if "unit_price" in body.model_fields_set:
         material.unit_price = body.unit_price
     if "purchase_price" in body.model_fields_set:
         material.purchase_price = body.purchase_price
     await db.commit()
     return {"id": material.id, "sku": material.sku, "name": material.name, "min_stock": material.min_stock,
-            "unit_price": material.unit_price, "purchase_price": material.purchase_price}
+            **_price_json(user, material)}
 
 
 @router.get("/stock")

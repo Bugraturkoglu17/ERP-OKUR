@@ -37,8 +37,11 @@ import {
   PROJECT_STATUS_LABEL, getChecklistTemplates, getLinkableWorkOrders, getProject, getProjectStageEvents,
   linkWorkOrderToProject, saveChecklistTemplates, saveProjectMaterials, saveProjectMembers, setChecklistItem, setPhaseDue, updateProject, updateStage,
   type ChecklistTemplateStage, type LinkableWorkOrder, type ProjectDetail, type ProjectMaterial, type ProjectStage, type StageEvent,
+  saveProjectRates,
 } from "@/services/installationProjects";
 import { useRefreshSignal } from "@/lib/refresh-signal";
+import { MISSING_RATE_TEXT } from "@/lib/currency";
+import { RateBar } from "@/components/ui/rate-bar";
 
 type UserRow = { id: string; full_name: string; email: string; is_active: boolean };
 type CatalogItem = { id: string; sku: string; name: string; spec?: string | null; brand?: string | null; unit: string };
@@ -46,6 +49,8 @@ type MaterialRow = { key: string; materialId: string; quantity: string };
 
 let rowSeed = 0;
 const money = (value?: string | number | null) => Number(value ?? 0).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+/** TL tutar; null = malzemenin kuru yazılmamış. */
+const tl = (value: string | null) => (value === null ? MISSING_RATE_TEXT : `₺${money(value)}`);
 const qty = (value: string | number) => formatQuantity(value);
 
 type PhaseView = { code: string; name: string; order: number; steps: ProjectStage[]; status: "completed" | "in_progress" | "planned"; late: boolean };
@@ -648,12 +653,18 @@ export default function ProjectDetailPage() {
       {eventsOpen && <StageEventsDialog projectId={project.id} onClose={() => setEventsOpen(false)} />}
       {templatesOpen && <ChecklistTemplatesDialog initialCode={selected.code} onClose={() => setTemplatesOpen(false)} onSaved={refresh} />}
 
-      <Tabs value={view} onValueChange={(value) => switchView(value as "ozet" | "asamalar")}>
-        <TabsList aria-label="Proje görünümü">
-          <TabsTrigger value="ozet">Özet</TabsTrigger>
-          <TabsTrigger value="asamalar">Aşamalar</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Tabs value={view} onValueChange={(value) => switchView(value as "ozet" | "asamalar")}>
+          <TabsList aria-label="Proje görünümü">
+            <TabsTrigger value="ozet">Özet</TabsTrigger>
+            <TabsTrigger value="asamalar">Aşamalar</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {project.rates && (
+          <RateBar currencies={project.rate_currencies} rates={project.rates} label={project.missing_rates.length ? "Malzeme kuru girin" : "Malzeme kuru"}
+            onSave={project.status === "cancelled" ? undefined : async (patch) => { await saveProjectRates(project.id, patch); await refresh(); }} />
+        )}
+      </div>
 
       {error && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
 
@@ -667,19 +678,19 @@ export default function ProjectDetailPage() {
               // Tutarlar yalnız yöneticiye gösterilir (sunucu da saha kullanıcısına göndermez).
               ...(!costs ? [] : [
                 { label: "Bütçe / teklif", value: project.budget ? `₺${money(project.budget)}` : "—" },
-                { label: "Maliyet (hedef / gerçekleşen)", value: `₺${money(costs.target.total)} / ₺${money(costs.actual.total)}` },
+                { label: "Maliyet (hedef / gerçekleşen)", value: `₺${money(costs.target.total)} / ${tl(costs.actual.total)}` },
               ]),
-              ...(project.material_cost === null ? [] : [
-                { label: "Malzeme maliyeti (alış)", value: `₺${money(project.material_cost)}` },
-                { label: "Malzeme satış tutarı", value: `₺${money(project.material_sale)}` },
-                { label: "Malzeme kârı", value: `₺${money(project.material_profit)}` },
-                { label: "Malzeme listesi (plan / gerçek)", value: `₺${money(project.planned_cost)} / ₺${money(project.used_cost)}` },
+              ...(!project.rates ? [] : [
+                { label: "Malzeme maliyeti (alış)", value: tl(project.material_cost) },
+                { label: "Malzeme satış tutarı", value: tl(project.material_sale) },
+                { label: "Malzeme kârı", value: tl(project.material_profit) },
+                { label: "Malzeme listesi (plan / gerçek)", value: project.planned_cost === null && project.used_cost === null ? MISSING_RATE_TEXT : `${tl(project.planned_cost)} / ${tl(project.used_cost)}` },
               ]),
             ].map((tile) => (
               <Card key={tile.label}>
                 <CardContent className="px-4 py-3.5">
                   <p className={TXT.label}>{tile.label}</p>
-                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-foreground">{tile.value}</p>
+                  <p className={`mt-1 truncate text-base font-semibold tabular-nums ${tile.value.includes(MISSING_RATE_TEXT) ? "text-amber-700" : "text-foreground"}`}>{tile.value}</p>
                 </CardContent>
               </Card>
             ))}
