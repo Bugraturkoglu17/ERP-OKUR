@@ -149,7 +149,7 @@ export function MaterialCatalog({ materials, manager, onSave }: {
           <TableRow className="bg-muted/50">
             <TableHead>Kod</TableHead><TableHead>Malzeme</TableHead><TableHead>Tip</TableHead>
             <TableHead>Marka</TableHead><TableHead>Kategori</TableHead><TableHead>Birim</TableHead>
-            {manager && <TableHead className="min-w-[8.25rem] whitespace-nowrap text-right">Alış fiyatı<InfoHint text="Malzemenin alındığı fiyat; proje maliyeti ve kâr bununla hesaplanır. Değişiklik, bu malzemeyi kullanan açık ve kapanmış projelere de yansır. Boş bırakırsanız fiyat kaldırılır." /></TableHead>}
+            {manager && <TableHead className="min-w-[8.25rem] whitespace-nowrap text-right">Alış fiyatı<InfoHint text="Malzemenin alındığı fiyat; proje maliyeti ve kâr bununla hesaplanır. Fiyat, malzeme kullanıldığında sabitlenir: sonraki değişiklik tamamlanmış işleri ve kapanmış projeleri etkilemez. Yalnızca o gün fiyatı boş olanlar yeni fiyatı alır. Boş bırakırsanız fiyat kaldırılır." /></TableHead>}
             {manager && <TableHead className="min-w-[8.25rem] whitespace-nowrap text-right">Birim fiyat<InfoHint text="Firmanın satış fiyatı. Fiyatları yalnız yöneticiler görür; saha çalışanları görmez." /></TableHead>}
             <TableHead className="whitespace-nowrap text-right">Kritik stok eşiği<InfoHint text="Bir depodaki miktar bu değere eşit ya da altına düştüğünde malzeme kritik stok olarak işaretlenir. Boş veya 0 uyarıyı kapatır. Eşik ana depoya ve tüm araçlara aynı uygulanır." /></TableHead>
           </TableRow>
